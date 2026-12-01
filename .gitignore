@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+dist/
+coverage/
+*.log
+
+# Secret cục bộ: không bao giờ commit
+.env
+.env.*
+.dev.vars
+.dev.vars.*

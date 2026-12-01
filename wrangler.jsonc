@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "discord-study-coach",
+  "main": "src/index.ts",
+  // Không được mới hơn runtime workerd đi kèm wrangler trong package.json.
+  "compatibility_date": "2026-11-27",
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "discord-study-coach",
+      // NGƯỜI DÙNG TỰ ĐIỀN: chạy `npx wrangler d1 create discord-study-coach`
+      // rồi thay chuỗi này bằng database_id nhận được. Chạy local không cần id thật.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "GATEWAY", "class_name": "GatewayDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GatewayDO"] }],
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  // Cấu hình không bí mật. NGƯỜI DÙNG TỰ ĐIỀN ID Discord thật.
+  // Secret (DISCORD_BOT_TOKEN, DISCORD_PUBLIC_KEY, DISCORD_APPLICATION_ID,
+  // ANTHROPIC_API_KEY) đặt bằng `wrangler secret put`, KHÔNG ghi vào file này.
+  "vars": {
+    "GUILD_ID": "REPLACE_GUILD_ID",
+    "COACHEE_USER_ID": "REPLACE_COACHEE_USER_ID",
+    "OWNER_USER_ID": "REPLACE_OWNER_USER_ID",
+    "CHANNEL_TASKS_ID": "REPLACE_CHANNEL_TASKS_ID",
+    "CHANNEL_CHECKIN_ID": "REPLACE_CHANNEL_CHECKIN_ID",
+    "CHANNEL_CHAT_ID": "REPLACE_CHANNEL_CHAT_ID",
+    "CHANNEL_WEEKLY_ID": "REPLACE_CHANNEL_WEEKLY_ID",
+    "TIMEZONE": "Europe/Helsinki"
+  }
+}

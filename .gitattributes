@@ -1,0 +1,2 @@
+# D1 tách câu lệnh trong migration (nhất là trigger) ổn định hơn với LF.
+*.sql text eol=lf

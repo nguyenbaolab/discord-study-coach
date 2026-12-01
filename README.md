@@ -29,6 +29,8 @@ Slash command (không gọi AI, vẫn chạy khi gateway rớt): `/task add`, `/
 
 ## Cài đặt (người dùng tự làm)
 
+Hướng dẫn rút gọn từng bước cho Windows + PowerShell: [docs/cai-dat-tung-buoc.md](docs/cai-dat-tung-buoc.md).
+
 Mọi lệnh đụng tới tài khoản thật (`wrangler login`, `wrangler d1 create`, `wrangler d1 migrations apply --remote`, `wrangler secret put`, `wrangler deploy`, đăng ký slash command) **do bạn tự chạy**. Không dán token hay API key vào file trong repo, vào chat với AI, hay vào commit.
 
 Cần có: Node.js 22.18 trở lên, tài khoản Cloudflare dùng gói Workers Paid, API key của Anthropic, và một server Discord bạn quản lý.

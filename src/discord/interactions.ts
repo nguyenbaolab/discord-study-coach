@@ -11,11 +11,11 @@ import {
   type TaskComplexity,
 } from "../db";
 import type { Env } from "../env";
+import { computeStreak } from "../logic/streak";
 import { toLocalDate } from "../time";
 import { TITLE_MAX_LENGTH } from "./commands";
 import { formatDate, formatRemindAt, formatTaskLine } from "./format";
 import { addDays, localToUtc, parseDue, parseEstimate, parseTime } from "./parse";
-import { computeStreak } from "./streak";
 import { MESSAGE_LIMIT, truncate } from "./text";
 import { SIGNATURE_HEADER, TIMESTAMP_HEADER, verifyDiscordSignature } from "./verify";
 
@@ -255,16 +255,16 @@ async function nextTasks({ env, deps, now, today }: Context): Promise<Response> 
   return reply(`🌱 Bạn có thể làm tiếp:\n${lines.join("\n")}\nCứ bắt đầu từ việc đầu tiên nhé.`);
 }
 
-async function showStreak({ env, today }: Context): Promise<Response> {
+async function showStreak({ env, now, today }: Context): Promise<Response> {
   const dates = await listActivityDates(env.DB, env.COACHEE_USER_ID, { to: today });
-  const { days, activeToday } = computeStreak(dates, today);
-  if (days === 0) {
+  const { current, activeToday } = computeStreak(dates, now, env.TIMEZONE);
+  if (current === 0) {
     return reply("🌱 Chuỗi mới đang chờ bạn. Một check-in hoặc một việc nhỏ hôm nay là đủ để bắt đầu.");
   }
   const tail = activeToday
     ? "Hôm nay đã được tính rồi, tuyệt lắm!"
     : "Hôm nay chỉ cần một check-in hoặc một việc nhỏ là chuỗi dài thêm.";
-  return reply(`🔥 Chuỗi hiện tại: ${days} ngày liên tiếp. ${tail}`);
+  return reply(`🔥 Chuỗi hiện tại: ${current} ngày liên tiếp. ${tail}`);
 }
 
 async function runCommand(context: Context, interaction: Interaction): Promise<Response> {

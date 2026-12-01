@@ -1,6 +1,8 @@
 // Đọc giá trị người dùng gõ vào slash command. Hàm thuần; trả null nếu không hiểu.
 import { foldVietnamese } from "../db/text";
-import { toLocalDate } from "../time";
+import { addDays, zonedToUtc } from "../logic/time";
+
+export { addDays };
 
 const MAX_ESTIMATE_MINUTES = 10_000;
 
@@ -21,13 +23,6 @@ const WEEKDAYS: Record<string, number> = {
 
 function normalize(input: string): string {
   return foldVietnamese(input).trim().replace(/\s+/g, " ");
-}
-
-/** Cộng số ngày vào ngày YYYY-MM-DD (tính trên lịch, không dính múi giờ). */
-export function addDays(localDate: string, days: number): string {
-  const date = new Date(`${localDate}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
 }
 
 /** 0 = Chủ nhật … 6 = thứ Bảy. */
@@ -96,29 +91,7 @@ export function parseEstimate(input: string): number | null {
   return minutes >= 1 && minutes <= MAX_ESTIMATE_MINUTES ? minutes : null;
 }
 
-/** Giờ trên đồng hồ local của một thời điểm, quy thành mili giây "giả UTC" để so sánh. */
-function wallClockMs(at: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hourCycle: "h23",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).formatToParts(new Date(at));
-  const get = (type: Intl.DateTimeFormatPartTypes): number =>
-    Number(parts.find((part) => part.type === type)?.value);
-  const date = toLocalDate(new Date(at), timeZone);
-  return Date.parse(`${date}T00:00:00Z`) + (get("hour") * 60 + get("minute")) * 60_000;
-}
-
-/**
- * Đổi ngày + giờ local sang thời điểm UTC, tính cả giờ mùa hè.
- * Giờ bị lặp (lùi đồng hồ) lấy lần đầu; giờ không tồn tại (vặn tới) bị đẩy về sau đúng khoảng nhảy.
- */
+/** Đổi ngày + giờ local sang thời điểm UTC; quy tắc ngày đổi giờ xem `zonedToUtc`. */
 export function localToUtc(localDate: string, time: ClockTime, timeZone: string): Date {
-  const wanted = Date.parse(`${localDate}T00:00:00Z`) + (time.hour * 60 + time.minute) * 60_000;
-  const offsetAt = (at: number): number => wallClockMs(at, timeZone) - at;
-  const before = wanted - offsetAt(wanted - 86_400_000);
-  const after = wanted - offsetAt(wanted + 86_400_000);
-  const valid = [before, after].filter((at) => wallClockMs(at, timeZone) === wanted);
-  return new Date(valid.length > 0 ? Math.min(...valid) : before);
+  return zonedToUtc(localDate, time.hour, time.minute, timeZone);
 }

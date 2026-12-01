@@ -147,6 +147,23 @@ export async function getOpenPendingQuestion(
   return row ? toQuestion(row) : null;
 }
 
+/**
+ * Câu hỏi mới nhất của một loại, ở bất kỳ trạng thái nào. Cron dùng để làm nốt việc
+ * sau khi câu hỏi đã đóng mà bước xử lý bị lỗi giữa chừng.
+ */
+export async function getLatestPendingQuestion(
+  db: D1Database,
+  kind: string,
+): Promise<PendingQuestion | null> {
+  const row = await db
+    .prepare(
+      "SELECT * FROM pending_questions WHERE kind = ? ORDER BY asked_at DESC, id DESC LIMIT 1",
+    )
+    .bind(kind)
+    .first<PendingQuestionRow>();
+  return row ? toQuestion(row) : null;
+}
+
 /** Câu hỏi còn mở nhưng đã hết hạn chờ. */
 export async function listExpiredPendingQuestions(
   db: D1Database,

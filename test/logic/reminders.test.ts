@@ -97,12 +97,16 @@ describe("morningReminders", () => {
     expect(summary(plan)).toEqual([[1, "dueMorning"]]);
   });
 
-  it("has nothing on weekends; the evening before already covers those days", () => {
+  it("reminds weekend due dates on that morning as well as the evening before", () => {
     const saturdayTask = makeTask(1, { dueDate: "2026-12-05" });
     const sundayTask = makeTask(2, { dueDate: "2026-12-06" });
     const tasks = [saturdayTask, sundayTask];
-    expect(morningReminders(tasks, helsinki("2026-12-05", "08:00")).reminders).toEqual([]);
-    expect(morningReminders(tasks, helsinki("2026-12-06", "08:00")).reminders).toEqual([]);
+    expect(summary(morningReminders(tasks, helsinki("2026-12-05", "08:00")))).toEqual([
+      [1, "dueMorning"],
+    ]);
+    expect(summary(morningReminders(tasks, helsinki("2026-12-06", "08:00")))).toEqual([
+      [2, "dueMorning"],
+    ]);
     expect(summary(eveningReminders(tasks, helsinki("2026-12-04", "21:00")))).toEqual([
       [1, "dueEve"],
     ]);

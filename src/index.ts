@@ -1,13 +1,38 @@
+import { handleInteraction, type InteractionDeps } from "./discord/interactions";
 import type { Env } from "./env";
+import { updateBoard } from "./jobs/board";
+import { slashRanker } from "./jobs/ranking";
+import { createRuntime } from "./jobs/runtime";
+import { runScheduled } from "./jobs/scheduled";
 
 export { GatewayDO } from "./gateway/gateway-do";
 
+function interactionDeps(env: Env): InteractionDeps {
+  return {
+    rankNextTasks: slashRanker(env.TIMEZONE),
+    onTasksChanged: (current) => updateBoard(createRuntime(current)),
+  };
+}
+
 export default {
-  // TODO(task 0xx): xác thực chữ ký và xử lý Discord HTTP Interactions.
-  async fetch(_request, _env, _ctx): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    // Interactions Endpoint URL của Discord (tự kiểm chữ ký, chỉ nhận POST).
+    if (pathname === "/interactions") {
+      return handleInteraction(request, env, ctx, interactionDeps(env));
+    }
+    if (request.method === "GET" && pathname === "/health") {
+      return Response.json({ ok: true });
+    }
+    // Chỉ đọc trạng thái kết nối Gateway (không có dữ liệu bí mật, không mở kết nối).
+    // `/ensure` cố ý không mở ra ngoài: chỉ cron gọi được qua binding.
+    if (request.method === "GET" && pathname === "/status") {
+      return env.GATEWAY.getByName("gateway").fetch("https://gateway/status");
+    }
     return new Response("Not found", { status: 404 });
   },
 
-  // TODO(task 0xx): check-in, nhắc hạn, tóm tắt tuần theo cron 5 phút.
-  async scheduled(_controller, _env, _ctx): Promise<void> {},
+  async scheduled(_controller, env, _ctx): Promise<void> {
+    await runScheduled(env);
+  },
 } satisfies ExportedHandler<Env>;

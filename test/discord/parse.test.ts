@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeStreak, truncate } from "../../src/discord";
+import { truncate } from "../../src/discord";
 import { localToUtc, parseDue, parseEstimate, parseTime } from "../../src/discord/parse";
 
 // 2026-12-01 là thứ Ba.
@@ -94,16 +94,6 @@ describe("localToUtc", () => {
     // 2026-10-25: 04:00 lùi về 03:00, 03:30 xảy ra hai lần.
     expect(at("2026-10-25", 3, 30)).toBe("2026-10-25T00:30:00.000Z");
     expect(at("2026-10-25", 5)).toBe("2026-10-25T03:00:00.000Z");
-  });
-});
-
-describe("computeStreak", () => {
-  it("counts consecutive days ending today or yesterday", () => {
-    const days = ["2026-11-27", "2026-11-29", "2026-11-30", "2026-12-01"];
-    expect(computeStreak(days, TODAY)).toEqual({ days: 3, activeToday: true });
-    expect(computeStreak(days.slice(0, 3), TODAY)).toEqual({ days: 2, activeToday: false });
-    expect(computeStreak(["2026-11-29"], TODAY)).toEqual({ days: 0, activeToday: false });
-    expect(computeStreak([], TODAY)).toEqual({ days: 0, activeToday: false });
   });
 });
 

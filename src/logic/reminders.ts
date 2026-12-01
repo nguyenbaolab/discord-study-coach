@@ -2,15 +2,10 @@
 // Nơi gọi chỉ bật cờ SAU khi gửi tin thành công:
 //   "custom"                           -> markCustomReminderSent(db, taskId, now)
 //   "dueEve" | "dueMorning" | "overdue" -> markTaskReminded(db, taskId, flag)
-//
-// Cuối tuần không có check-in sáng, và không chuyển lời nhắc sáng sang chỗ khác:
-// việc hạn thứ Bảy / Chủ nhật được nhắc trong check-in tối hôm trước (dueEve) là đủ.
-// Hệ quả: việc thêm SAU check-in tối đó mà hạn rơi vào cuối tuần sẽ không có lời
-// nhắc theo hạn trong ngày đến hạn (vẫn hiện trên bảng việc, giờ nhắc riêng vẫn chạy).
 
 import type { Task, TaskReminderKind } from "../db/tasks";
 import { compareByDue } from "./format";
-import { DEFAULT_TIME_ZONE, addDays, isWeekend, localDateOf, zonedToUtc } from "./time";
+import { DEFAULT_TIME_ZONE, addDays, localDateOf, zonedToUtc } from "./time";
 
 export type ReminderKind = TaskReminderKind | "custom";
 
@@ -61,14 +56,13 @@ export function eveningReminders(
   ]);
 }
 
-/** Check-in sáng: việc hạn hôm nay chưa nhắc sáng. Cuối tuần luôn rỗng (xem đầu file). */
+/** Check-in sáng (cả cuối tuần): việc hạn hôm nay chưa nhắc sáng. */
 export function morningReminders(
   tasks: readonly Task[],
   now: Date,
   timeZone: string = DEFAULT_TIME_ZONE,
 ): ReminderPlan {
   const today = localDateOf(now, timeZone);
-  if (isWeekend(today)) return toPlan([]);
   return toPlan(
     openSortedByDue(tasks)
       .filter((task) => task.dueDate === today && !task.dueMorningReminded)

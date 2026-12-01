@@ -4,7 +4,7 @@
 - AI: Claude API qua fetch. `claude-haiku-5-5` cho chat, check-in, nhắc. `claude-sonnet-5-5` chỉ cho tóm tắt Chủ nhật. Chat tự nhiên dùng tool calling của Haiku để thêm, xem, xong việc, đặt giờ nhắc, tìm kho lưu trữ. Bot nói tiếng Việt.
 - Kênh: #việc (bảng việc được ghim, bot tự cập nhật), #check-in (sáng/tối, nhắc hạn, streak), #trò-chuyện (chat tự do), #tóm-tắt-tuần. Mọi kênh chung, cả 3 cùng thấy.
 - Cách dùng: nhắn bình thường là chính. Slash dự phòng, không gọi AI, vẫn chạy khi gateway rớt: /task add, /task done, /task list, /streak.
-- Lịch (Europe/Helsinki, có giờ mùa hè): thứ Hai–Sáu check-in sáng 08:00 (kế hoạch hôm nay) và tối 21:00 (tiến độ). Thứ Bảy, Chủ nhật chỉ check-in tối. Tóm tắt tuần tối Chủ nhật.
+- Lịch (Europe/Helsinki, có giờ mùa hè): mỗi ngày, kể cả thứ Bảy và Chủ nhật, check-in sáng 08:00 (kế hoạch hôm nay; giờ cuối tuần là hằng số riêng `WEEKEND_MORNING_CHECKIN`) và check-in tối 21:00 (tiến độ). Tóm tắt tuần Chủ nhật 21:30.
 - Nhắc hạn: nhắc 1 ngày trước hạn trong check-in tối, nhắc lại trong check-in sáng ngày đến hạn. Việc quá hạn chỉ nhắc nhẹ MỘT lần trong check-in tối. Giờ nhắc riêng từng việc ("nhắc mình lúc 15:00"); cron chạy mỗi 5 phút.
 - Streak / bảng điểm theo ngày có check-in hoặc xong việc.
 - Ngữ cảnh khi gọi AI: chỉ việc chưa xong, check-in 14 ngày gần nhất, bản "trạng thái hiện tại" ngắn (đang tập trung gì, thói quen, mục tiêu), ~20 tin nhắn gần nhất. Chủ nhật sau tóm tắt, bot hỏi "tuần sau giữ lại gì?" rồi viết lại bản trạng thái; không ai trả lời thì tự giữ việc chưa xong và ý chính. Phần còn lại vào kho lưu trữ (không xoá), tìm theo từ khoá (FTS5) qua một tool.

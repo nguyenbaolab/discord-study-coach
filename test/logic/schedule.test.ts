@@ -1,7 +1,14 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { claimJob, releaseJob } from "../../src/db";
-import { addDays, dueJobs, toLocalDateTime } from "../../src/logic";
+import {
+  WEEKDAY_MORNING_CHECKIN,
+  WEEKEND_MORNING_CHECKIN,
+  addDays,
+  buildSchedule,
+  dueJobs,
+  toLocalDateTime,
+} from "../../src/logic";
 import type { DueJob } from "../../src/logic";
 import { helsinki } from "./helpers";
 
@@ -23,8 +30,7 @@ function expectedKeys(monday: string): string[] {
   const keys: string[] = [];
   for (let day = 0; day < 7; day++) {
     const date = addDays(monday, day);
-    if (day < 5) keys.push(`checkin-morning:${date}`);
-    keys.push(`checkin-evening:${date}`);
+    keys.push(`checkin-morning:${date}`, `checkin-evening:${date}`);
   }
   keys.push(`weekly-summary:${addDays(monday, 6)}`);
   return keys;
@@ -58,11 +64,32 @@ describe("dueJobs", () => {
     expect(keysAt("2026-12-02", "00:00")).toEqual([]);
   });
 
-  it("skips the morning check-in on weekends", () => {
-    expect(keysAt("2026-12-05", "08:00")).toEqual([]);
-    expect(keysAt("2026-12-06", "08:00")).toEqual([]);
+  it("has a morning check-in at 08:00 on Saturday and Sunday", () => {
+    expect(keysAt("2026-12-05", "08:00")).toEqual(["checkin-morning:2026-12-05"]);
+    expect(keysAt("2026-12-06", "08:00")).toEqual(["checkin-morning:2026-12-06"]);
+    expect(keysAt("2026-12-05", "07:55")).toEqual([]);
     expect(keysAt("2026-12-05", "21:00")).toEqual(["checkin-evening:2026-12-05"]);
     expect(keysAt("2026-12-05", "21:30")).toEqual(["checkin-evening:2026-12-05"]);
+  });
+
+  it("moves only the weekend job when the weekend time changes", () => {
+    expect(WEEKEND_MORNING_CHECKIN).toBe("08:00");
+    expect(WEEKDAY_MORNING_CHECKIN).toBe("08:00");
+    const schedule = buildSchedule({ weekend: "09:30" });
+    const at = (date: string, time: string) =>
+      dueJobs(helsinki(date, time), {}, undefined, schedule).map((job) => job.key);
+    for (const date of ["2026-12-05", "2026-12-06"]) {
+      expect(at(date, "08:00")).toEqual([]);
+      expect(at(date, "09:30")).toEqual([`checkin-morning:${date}`]);
+    }
+    expect(at("2026-12-04", "08:00")).toEqual(["checkin-morning:2026-12-04"]);
+    expect(at("2026-12-04", "09:30")).toEqual([]);
+  });
+
+  it("rejects schedule times that are malformed or too close to midnight", () => {
+    for (const weekend of ["8:00", "24:00", "23:00", "08h00"]) {
+      expect(() => buildSchedule({ weekend })).toThrow(RangeError);
+    }
   });
 
   it("sends the weekly summary on Sunday 21:30, after the evening check-in", () => {

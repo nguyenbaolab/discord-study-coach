@@ -244,3 +244,7 @@ npm run typecheck
 | `src/ai/` | Claude API, tool calling, prompt |
 | `src/logic/` | Logic thuần: lịch, nhắc hạn, xếp hạng, streak, ngữ cảnh, lưu trữ |
 | `src/db/`, `migrations/` | Lớp D1 |
+
+## License
+
+MIT, see [LICENSE](LICENSE).

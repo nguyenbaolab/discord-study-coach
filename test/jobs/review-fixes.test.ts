@@ -317,3 +317,90 @@ describe("review recheck", () => {
     expect(promptText(world.ai.requests[0]!)).toContain("không xong 2026-11-30");
   });
 });
+
+describe("reminders across a pause or a new day", () => {
+  const context = (date: string, time: string) => ({
+    db: env.DB,
+    timeZone: "Europe/Helsinki",
+    now: helsinki(date, time),
+  });
+
+  it("moves reminders inside a sick pause to the same time next day", async () => {
+    const world = createWorld();
+    const task = await createTask(env.DB, {
+      title: "Nộp bài",
+      remindAt: helsinki("2026-12-01", "15:00"),
+    });
+    await executeTool("pause_schedule", { reason: "sick" }, context("2026-12-01", "10:00"));
+    // Set while she is already sick.
+    const added = await createTask(env.DB, {
+      title: "Gọi lại",
+      remindAt: helsinki("2026-12-01", "16:00"),
+    });
+    await world.tick("2026-12-01", "15:00");
+    await world.tick("2026-12-01", "16:00");
+    await world.tick("2026-12-02", "00:00");
+    expect(world.rest.sent(CHECKIN)).toEqual([]);
+    expect((await getTask(env.DB, task.id))?.remindAt).toBe(
+      helsinki("2026-12-02", "15:00").toISOString(),
+    );
+    expect((await getTask(env.DB, added.id))?.remindAt).toBe(
+      helsinki("2026-12-02", "16:00").toISOString(),
+    );
+    await world.tick("2026-12-02", "15:00");
+    expect(world.rest.sent(CHECKIN).join("\n")).toContain(`• #${task.id} Nộp bài`);
+  });
+
+  it("does not release a backlog when a crisis pause ends", async () => {
+    const world = createWorld();
+    await createTask(env.DB, { title: "Nộp bài", remindAt: helsinki("2026-12-01", "23:00") });
+    await executeTool("pause_schedule", { reason: "crisis" }, context("2026-12-01", "22:00"));
+    await world.tick("2026-12-01", "23:00");
+    await world.tick("2026-12-02", "22:00");
+    expect(world.rest.sent(CHECKIN).join("\n")).not.toContain("Nộp bài");
+    await world.tick("2026-12-02", "23:00");
+    expect(world.rest.sent(CHECKIN).join("\n")).toContain("Nộp bài");
+  });
+
+  it.each([{ date: "2026-12-02" }, {}])(
+    "keeps a daily task reminder for a later day past the 09:00 expiry (%o)",
+    async (day) => {
+    const world = createWorld();
+    await world.tick("2026-12-01", "09:00");
+    const old = (await draws())[0]!;
+    await executeTool(
+      "set_reminder",
+      { task: String(old.id), time: "15:00", ...day },
+      context("2026-12-01", "16:00"),
+    );
+    await world.tick("2026-12-02", "09:00");
+    expect((await getTask(env.DB, old.id))?.status).toBe("expired");
+    const fresh = (await draws())[0]!;
+    expect(fresh).toMatchObject({
+      dueDate: "2026-12-02",
+      remindAt: helsinki("2026-12-02", "15:00").toISOString(),
+    });
+    await world.tick("2026-12-02", "15:00");
+    expect(world.rest.sent(CHECKIN).join("\n")).toContain(`• #${fresh.id} Vẽ`);
+    },
+  );
+
+  it("keeps the old row open while today's row holds an earlier reminder", async () => {
+    const world = createWorld();
+    const old = await createTask(env.DB, {
+      title: "Vẽ",
+      dueDate: "2026-12-01",
+      remindAt: helsinki("2026-12-02", "17:00"),
+    });
+    await createTask(env.DB, {
+      title: "Vẽ",
+      dueDate: "2026-12-02",
+      remindAt: helsinki("2026-12-02", "10:00"),
+    });
+    await world.tick("2026-12-02", "09:00");
+    await world.tick("2026-12-02", "10:00");
+    await world.tick("2026-12-02", "15:00");
+    expect((await getTask(env.DB, old.id))?.status).toBe("expired");
+    expect((await draws())[0]?.remindAt).toBe(helsinki("2026-12-02", "17:00").toISOString());
+  });
+});

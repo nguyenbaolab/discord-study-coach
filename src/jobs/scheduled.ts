@@ -4,7 +4,7 @@ import type { Env } from "../env";
 import { dueJobs, isLunchQuiet, type DueJob } from "../logic/schedule";
 import { refreshBoardIfStale, updateBoardSafely } from "./board";
 import { sendCheckin } from "./checkin";
-import { getActivePause } from "./pause";
+import { getActivePause, postponeHeldReminders } from "./pause";
 import { sendCustomReminders } from "./reminders";
 import { createRuntime, errorText, type AppDeps, type Runtime } from "./runtime";
 import { ensureStandingTasks } from "./standing";
@@ -55,9 +55,13 @@ export async function runScheduled(env: Env, deps: AppDeps = {}): Promise<void> 
   const runtime = createRuntime(env, deps);
   const gateway = step("gateway", () => ensureGateway(env));
 
-  const held =
-    isLunchQuiet(runtime.now, env.TIMEZONE) ||
-    (await getActivePause({ db: env.DB, now: runtime.now, timeZone: env.TIMEZONE })) !== null;
+  const clock = { db: env.DB, now: runtime.now, timeZone: env.TIMEZONE };
+  const pause = await getActivePause(clock);
+  // Also catches reminders set after the pause began.
+  if (pause) {
+    await step("dời giờ nhắc", () => postponeHeldReminders(clock, pause.until));
+  }
+  const held = isLunchQuiet(runtime.now, env.TIMEZONE) || pause !== null;
   if (!held) {
     await step("nhắc giờ riêng", () => sendCustomReminders(runtime));
   }

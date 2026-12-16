@@ -1,7 +1,7 @@
 // A persisted pause stops proactive progress checks and overdue reminders.
 import { deleteSetting, getSetting, setSetting } from "../db/settings";
 import { listOpenTasks, updateTask } from "../db/tasks";
-import { addDays, zonedToUtc } from "../logic/time";
+import { addDays, localDateOf, toLocalDateTime, zonedToUtc } from "../logic/time";
 import { dedupeStandingOn } from "./standing";
 
 const KEY = "schedule_pause";
@@ -39,8 +39,29 @@ export async function getActivePause(clock: PauseClock): Promise<SchedulePause |
 }
 
 /**
+ * Move every unsent reminder that falls inside the pause to the same wall time on the
+ * first day after it, so nothing piles up and goes out when the pause lifts.
+ */
+export async function postponeHeldReminders(clock: PauseClock, until: string): Promise<void> {
+  const end = Date.parse(until);
+  for (const task of await listOpenTasks(clock.db)) {
+    if (task.remindAt === null || task.remindSentAt !== null) continue;
+    if (Date.parse(task.remindAt) >= end) continue;
+    const { hour, minute } = toLocalDateTime(new Date(task.remindAt), clock.timeZone);
+    let date = localDateOf(new Date(end), clock.timeZone);
+    let next = zonedToUtc(date, hour, minute, clock.timeZone);
+    if (next.getTime() < end) {
+      date = addDays(date, 1);
+      next = zonedToUtc(date, hour, minute, clock.timeZone);
+    }
+    await updateTask(clock.db, task.id, { remindAt: next });
+  }
+}
+
+/**
  * Sick: rest of the local day, and every open deadline that is today or earlier
  * moves to tomorrow. Crisis: 24 hours, deadlines stay put.
+ * Either way, reminders due inside the pause move to a later day.
  * A later sick report must not shorten an active crisis or move deadlines during it.
  */
 export async function startPause(
@@ -61,6 +82,7 @@ export async function startPause(
   }
   const pause: SchedulePause = { kind: resultKind, until: until.toISOString() };
   await setSetting(clock.db, KEY, JSON.stringify(pause), clock.now);
+  await postponeHeldReminders(clock, pause.until);
   if (kind !== "sick" || crisisActive) return { ...pause, moved: 0 };
 
   const tomorrow = addDays(today, 1);

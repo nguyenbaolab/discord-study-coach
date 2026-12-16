@@ -56,6 +56,22 @@ async function expireExtras(
   }
 }
 
+function hasPendingReminder(task: Task): boolean {
+  return task.remindAt !== null && task.remindSentAt === null;
+}
+
+/**
+ * Close an earlier day's row, handing its pending reminder to today's row. With no free
+ * slot on today's row, the old one stays open and a later tick tries again.
+ */
+async function expireOld(db: D1Database, today: Task | null, old: Task): Promise<void> {
+  if (hasPendingReminder(old)) {
+    if (today === null || hasPendingReminder(today)) return;
+    await updateTask(db, today.id, { remindAt: old.remindAt });
+  }
+  await expireTask(db, old.id);
+}
+
 async function createStanding(
   runtime: Runtime,
   localDate: string,
@@ -84,7 +100,40 @@ async function createStanding(
   }
 }
 
-/** Close earlier unfinished copies and make sure today has exactly one open row. */
+/** Make sure today has exactly one open row, unless it was already done or moved. */
+async function ensureToday(
+  runtime: Runtime,
+  localDate: string,
+  spec: StandingSpec,
+  matches: readonly Task[],
+): Promise<void> {
+  const { env, now } = runtime;
+  const today = matches.filter((task) => task.dueDate === localDate);
+  const undated = matches.filter((task) => task.dueDate === null);
+  if (await wasMade(env.DB, localDate, spec.slug)) {
+    if (today[0]) await expireExtras(env.DB, today[0], today.slice(1));
+    return;
+  }
+  const alreadyToday = (await listTasksDueOn(env.DB, localDate)).some(
+    (task) => task.status !== "expired" && sameStandingTitle(task.title, spec.title),
+  );
+  if (today.length > 0 || alreadyToday) {
+    await expireExtras(env.DB, today[0] ?? null, today.slice(1));
+    await expireExtras(env.DB, today[0] ?? null, undated);
+    await markMade(env.DB, localDate, spec.slug, now);
+    return;
+  }
+  const [adopt, ...rest] = undated;
+  if (adopt) {
+    const adopted = (await updateTask(env.DB, adopt.id, { dueDate: localDate })) ?? adopt;
+    await expireExtras(env.DB, adopted, rest);
+    await markMade(env.DB, localDate, spec.slug, now);
+    return;
+  }
+  await createStanding(runtime, localDate, spec);
+}
+
+/** Make today's row, then close earlier unfinished copies. */
 export async function ensureStandingTasks(runtime: Runtime, localDate: string): Promise<void> {
   const { env, now } = runtime;
   const open = await listOpenTasks(env.DB);
@@ -92,35 +141,16 @@ export async function ensureStandingTasks(runtime: Runtime, localDate: string): 
   const missed: string[] = [];
   for (const spec of standingTasksFor(localDate)) {
     const matches = open.filter((task) => sameStandingTitle(task.title, spec.title));
+    await ensureToday(runtime, localDate, spec, matches);
     for (const old of matches) {
-      if (old.dueDate !== null && old.dueDate < localDate) {
-        if (old.dueDate === yesterday) missed.push(old.title);
-        await expireTask(env.DB, old.id);
-      }
+      if (old.dueDate === null || old.dueDate >= localDate) continue;
+      if (old.dueDate === yesterday) missed.push(old.title);
+      // Read again each time: an earlier old row may have just filled the reminder slot.
+      const [today] = (await listOpenTasks(env.DB, { dueOn: localDate })).filter((task) =>
+        sameStandingTitle(task.title, spec.title),
+      );
+      await expireOld(env.DB, today ?? null, old);
     }
-    const today = matches.filter((task) => task.dueDate === localDate);
-    const undated = matches.filter((task) => task.dueDate === null);
-    if (await wasMade(env.DB, localDate, spec.slug)) {
-      if (today[0]) await expireExtras(env.DB, today[0], today.slice(1));
-      continue;
-    }
-    const alreadyToday = (await listTasksDueOn(env.DB, localDate)).some(
-      (task) => task.status !== "expired" && sameStandingTitle(task.title, spec.title),
-    );
-    if (today.length > 0 || alreadyToday) {
-      await expireExtras(env.DB, today[0] ?? null, today.slice(1));
-      await expireExtras(env.DB, today[0] ?? null, undated);
-      await markMade(env.DB, localDate, spec.slug, now);
-      continue;
-    }
-    const [adopt, ...rest] = undated;
-    if (adopt) {
-      const adopted = (await updateTask(env.DB, adopt.id, { dueDate: localDate })) ?? adopt;
-      await expireExtras(env.DB, adopted, rest);
-      await markMade(env.DB, localDate, spec.slug, now);
-      continue;
-    }
-    await createStanding(runtime, localDate, spec);
   }
   if (missed.length > 0 && (await getSetting(env.DB, missedKey(localDate))) === null) {
     await setSetting(env.DB, missedKey(localDate), JSON.stringify(missed), now);

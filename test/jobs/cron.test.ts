@@ -13,18 +13,9 @@ import {
 } from "../../src/db";
 import { BOARD_CONTENT_KEY, BOARD_MESSAGE_KEY } from "../../src/jobs/board";
 import { runScheduled } from "../../src/jobs/scheduled";
-import { renderBoard, topSuggestions } from "../../src/logic";
-import { errorReply } from "../ai/fake";
+import { renderBoard } from "../../src/logic";
 import { helsinki } from "../logic/helpers";
-import {
-  AI_TEXT,
-  CHECKIN,
-  COACHEE,
-  TASKS,
-  createWorld,
-  promptText,
-  testEnv,
-} from "./harness";
+import { CHECKIN, COACHEE, TASKS, createWorld, testEnv } from "./harness";
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -36,22 +27,25 @@ afterEach(() => {
 const task = (title: string, fields: Omit<NewTask, "title"> = {}) =>
   createTask(env.DB, { ...fields, title });
 
-describe("check-in sáng", () => {
-  it("gửi lời chào của AI kèm nhắc hạn, bật cờ và cập nhật bảng việc ghim", async () => {
+describe("chốt việc 09:00", () => {
+  it("gửi mẫu chốt việc kèm nhắc hạn, bật cờ và cập nhật bảng việc ghim", async () => {
     const world = createWorld();
     const today = await task("Nộp bài luận", { dueDate: "2026-12-01" });
     const later = await task("Đọc sách", { dueDate: "2026-12-10" });
 
-    await world.tick("2026-12-01", "08:00");
+    await world.tick("2026-12-01", "09:00");
 
     const [message, ...others] = world.rest.sent(CHECKIN);
     expect(others).toEqual([]);
-    expect(message!.startsWith(`${AI_TEXT}\n\n☀️`)).toBe(true);
+    expect(message!.startsWith("09:00. Chốt việc hôm nay:")).toBe(true);
+    expect(message).toContain("Vẽ");
+    expect(message).toContain("Học tiếng Phần");
+    expect(message).not.toContain("Bài trên trường công");
     expect(message).toContain(`• #${today.id} Nộp bài luận`);
     expect(message).not.toContain("Đọc sách");
     expect(await getTask(env.DB, today.id)).toMatchObject({ dueMorningReminded: true });
     expect(await getTask(env.DB, later.id)).toMatchObject({ dueMorningReminded: false });
-    expect(world.ai.requests.map((r) => r.model)).toEqual(["claude-haiku-5-5"]);
+    expect(world.ai.requests).toEqual([]);
 
     const board = world.rest.calls.filter((c) => c.channelId === TASKS);
     expect(board.map((c) => c.method)).toEqual(["send", "pin"]);
@@ -69,30 +63,33 @@ describe("check-in sáng", () => {
     const world = createWorld();
     const due = await task("Ôn từ vựng", { dueDate: date });
 
-    await world.tick(date, "08:00");
+    await world.tick(date, "09:00");
 
     expect(world.rest.sent(CHECKIN)).toHaveLength(1);
     expect(world.rest.sent(CHECKIN)[0]).toContain(`• #${due.id} Ôn từ vựng`);
     expect(await getTask(env.DB, due.id)).toMatchObject({ dueMorningReminded: true });
-    expect(promptText(world.ai.requests[0]!)).toContain("1. Ôn từ vựng");
+    expect(world.ai.requests).toEqual([]);
   });
 
   it("không gửi trùng khi cron chạy lại trong cửa sổ", async () => {
     const world = createWorld();
     await task("Việc A", { dueDate: "2026-12-01" });
 
-    await world.tick("2026-12-01", "08:00");
-    await world.tick("2026-12-01", "08:00");
-    await world.tick("2026-12-01", "08:05");
-    await world.tick("2026-12-01", "08:55");
+    await world.tick("2026-12-01", "09:00");
+    await world.tick("2026-12-01", "09:00");
+    await world.tick("2026-12-01", "09:05");
+    await world.tick("2026-12-01", "09:55");
 
     expect(world.rest.sent(CHECKIN)).toHaveLength(1);
-    expect(world.ai.requests).toHaveLength(1);
+    expect(world.ai.requests).toHaveLength(0);
+    const titles = (await listOpenTasks(env.DB)).map((item) => item.title);
+    expect(titles.filter((title) => title === "Vẽ")).toHaveLength(1);
+    expect(titles.filter((title) => title === "Học tiếng Phần")).toHaveLength(1);
   });
 
   it("không gửi trùng khi hai lượt cron chạy chồng nhau", async () => {
     const world = createWorld();
-    world.at("2026-12-01", "08:00");
+    world.at("2026-12-01", "09:00");
     await Promise.all([
       runScheduled(world.env, world.deps),
       runScheduled(world.env, world.deps),
@@ -101,43 +98,25 @@ describe("check-in sáng", () => {
     expect(world.rest.sent(TASKS)).toHaveLength(1);
   });
 
-  it("đưa đúng 3 gợi ý theo thứ tự của hàm xếp hạng cho AI", async () => {
+  it("thêm bài trường công từ 2027-01-06 và không tạo trước ngày đó", async () => {
+    const before = createWorld();
+    await before.tick("2027-01-05", "09:00");
+    const titled = async (date: string) =>
+      (await listOpenTasks(env.DB))
+        .filter((item) => item.dueDate === date)
+        .map((item) => item.title);
+    expect(await titled("2027-01-05")).toEqual(expect.arrayContaining(["Vẽ", "Học tiếng Phần"]));
+    expect(await titled("2027-01-05")).not.toContain("Bài trên trường công");
+
     const world = createWorld();
-    const tasks = [
-      await task("Việc không hạn", { complexity: 1, estimateMinutes: 15 }),
-      await task("Việc hạn xa", { dueDate: "2026-12-20", complexity: 2, estimateMinutes: 60 }),
-      await task("Việc khó hạn mai", { dueDate: "2026-12-02", complexity: 3, estimateMinutes: 180 }),
-      await task("Việc quá hạn", { dueDate: "2026-11-28", complexity: 1, estimateMinutes: 20 }),
-    ];
-    const expected = topSuggestions(tasks, helsinki("2026-12-01", "08:00"), 3).map(
-      (item) => item.task.title,
-    );
-    // Thứ tự xếp hạng phải khác thứ tự tạo, nếu không test chẳng chứng minh gì.
-    expect(expected).not.toEqual(tasks.slice(0, 3).map((t) => t.title));
-
-    await world.tick("2026-12-01", "08:00");
-
-    const prompt = promptText(world.ai.requests[0]!);
-    const block = prompt.slice(prompt.indexOf("Gợi ý việc hôm nay"));
-    const listed = [...block.matchAll(/^\d\. (.+?) \(/gm)].map((match) => match[1]);
-    expect(listed).toEqual(expected);
-    expect(block).toContain("giữ đúng thứ tự");
-  });
-
-  it("vẫn giữ thứ tự gợi ý khi Claude lỗi", async () => {
-    const world = createWorld();
-    const tasks = [
-      await task("Việc một"),
-      await task("Việc hai", { dueDate: "2026-12-02", complexity: 3, estimateMinutes: 90 }),
-    ];
-    world.replies.push(...Array.from({ length: 3 }, () => () => errorReply(500)));
-
-    await world.tick("2026-12-01", "08:00");
-
-    const expected = topSuggestions(tasks, helsinki("2026-12-01", "08:00"), 3);
-    const message = world.rest.sent(CHECKIN)[0]!;
-    expect(message).toContain(`1. ${expected[0]!.task.title}`);
-    expect(message).toContain(`2. ${expected[1]!.task.title}`);
+    await world.tick("2027-01-06", "09:00");
+    await world.tick("2027-01-06", "09:05");
+    const titles = await titled("2027-01-06");
+    expect(titles.filter((title) => title === "Bài trên trường công")).toHaveLength(1);
+    expect(titles.filter((title) => title === "Vẽ")).toHaveLength(1);
+    expect(world.rest.sent(CHECKIN)).toHaveLength(1);
+    expect(world.rest.sent(CHECKIN)[0]).toContain("Bài trên trường công");
+    expect(world.ai.requests).toEqual([]);
   });
 
   it("gửi lỗi thì chưa bật cờ, lượt sau gửi lại", async () => {
@@ -145,11 +124,11 @@ describe("check-in sáng", () => {
     const due = await task("Việc A", { dueDate: "2026-12-01" });
     world.rest.fail("send", CHECKIN);
 
-    await world.tick("2026-12-01", "08:00");
+    await world.tick("2026-12-01", "09:00");
     expect(world.rest.sent(CHECKIN)).toEqual([]);
     expect(await getTask(env.DB, due.id)).toMatchObject({ dueMorningReminded: false });
 
-    await world.tick("2026-12-01", "08:05");
+    await world.tick("2026-12-01", "09:05");
     expect(world.rest.sent(CHECKIN)).toHaveLength(1);
     expect(await getTask(env.DB, due.id)).toMatchObject({ dueMorningReminded: true });
   });
@@ -162,7 +141,7 @@ describe("check-in sáng", () => {
     }
     world.rest.fail("send", CHECKIN, 1);
 
-    await world.tick("2026-12-01", "08:00");
+    await world.tick("2026-12-01", "09:00");
     const first = world.rest.sent(CHECKIN);
     expect(first).toHaveLength(1);
     const flagged = async () =>
@@ -171,16 +150,16 @@ describe("check-in sáng", () => {
       ).length;
     expect(await flagged()).toBeLessThan(ids.length);
 
-    await world.tick("2026-12-01", "08:05");
+    await world.tick("2026-12-01", "09:05");
     expect(await flagged()).toBe(ids.length);
-    expect(world.ai.requests).toHaveLength(1);
+    expect(world.ai.requests).toHaveLength(0);
     const all = world.rest.sent(CHECKIN);
     expect(all.every((message) => message.length <= 2000)).toBe(true);
-    expect(all.filter((message) => message.includes(AI_TEXT))).toHaveLength(1);
-    // Mỗi việc xuất hiện đúng một lần trong mọi tin đã gửi.
+    expect(all.filter((message) => message.includes("Chốt việc hôm nay"))).toHaveLength(1);
     const listed = all.join("\n").match(/^• #\d+ /gm)!;
-    expect(listed).toHaveLength(ids.length);
-    expect(new Set(listed).size).toBe(ids.length);
+    expect(new Set(listed).size).toBe(listed.length);
+    expect(listed).toHaveLength(ids.length + 2);
+    for (const id of ids) expect(all.join("\n")).toContain(`• #${id} `);
   });
 });
 
@@ -201,7 +180,9 @@ describe("check-in tối", () => {
     await world.tick("2026-12-01", "21:00");
 
     const message = world.rest.sent(CHECKIN)[0]!;
-    expect(message.startsWith(`${AI_TEXT}\n\n🔥 Chuỗi: 2 ngày.\n\n🌙`)).toBe(true);
+    expect(message).toContain("21:00. Làm được gì, tới đâu rồi?");
+    expect(message).toContain("Chuỗi: 2 ngày.");
+    expect(world.ai.requests).toEqual([]);
     expect(message).toContain(`• #${tomorrow.id} Chuẩn bị thuyết trình`);
     expect(message).toContain(`• #${overdue.id} Trả sách`);
     expect(await getTask(env.DB, tomorrow.id)).toMatchObject({ dueEveReminded: true });
@@ -237,9 +218,10 @@ describe("nhắc giờ riêng", () => {
     await world.tick("2026-12-01", "15:00");
     await world.tick("2026-12-01", "15:05");
 
-    expect(world.rest.sent(CHECKIN)).toHaveLength(1);
-    expect(world.rest.sent(CHECKIN)[0]).toMatch(new RegExp(`^⏰[^\\n]+\\n• #${due.id} Gọi điện`));
-    expect(world.rest.calls).toHaveLength(1);
+    const sent = world.rest.sent(CHECKIN);
+    expect(sent).toHaveLength(2);
+    expect(sent.some((message) => message.includes(`• #${due.id} Gọi điện`))).toBe(true);
+    expect(sent.some((message) => message.startsWith("15:00. Làm được gì"))).toBe(true);
     expect(world.ai.requests).toEqual([]);
     expect((await getTask(env.DB, due.id))!.remindSentAt).not.toBeNull();
   });
@@ -253,7 +235,9 @@ describe("nhắc giờ riêng", () => {
     expect((await getTask(env.DB, due.id))!.remindSentAt).toBeNull();
 
     await world.tick("2026-12-01", "15:05");
-    expect(world.rest.sent(CHECKIN)).toHaveLength(1);
+    const sent = world.rest.sent(CHECKIN);
+    expect(sent.some((message) => message.includes(`• #${due.id} Uống thuốc`))).toBe(true);
+    expect(sent.some((message) => message.startsWith("15:00. Làm được gì"))).toBe(true);
     expect((await getTask(env.DB, due.id))!.remindSentAt).not.toBeNull();
   });
 
@@ -265,7 +249,34 @@ describe("nhắc giờ riêng", () => {
       runScheduled(world.env, world.deps),
       runScheduled(world.env, world.deps),
     ]);
+    expect(world.rest.sent(CHECKIN)).toHaveLength(2);
+  });
+
+  it("giữ giờ nhắc trong giờ nghỉ trưa và gửi lúc 14:00, không gửi câu 12:00 muộn", async () => {
+    const world = createWorld();
+    const noon = await task("Ăn trưa", { remindAt: helsinki("2026-12-01", "12:30") });
+    const early = await task("Gọi lại", { remindAt: helsinki("2026-12-01", "12:00") });
+
+    await world.tick("2026-12-01", "12:00");
     expect(world.rest.sent(CHECKIN)).toHaveLength(1);
+    expect(world.rest.sent(CHECKIN)[0]).toContain("12:00. Làm được gì");
+    expect((await getTask(env.DB, noon.id))!.remindSentAt).toBeNull();
+    expect((await getTask(env.DB, early.id))!.remindSentAt).toBeNull();
+
+    await world.tick("2026-12-01", "12:30");
+    await world.tick("2026-12-01", "13:55");
+    expect(world.rest.sent(CHECKIN)).toHaveLength(1);
+
+    await world.tick("2026-12-01", "14:00");
+    const sent = world.rest.sent(CHECKIN);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toContain(`• #${noon.id} Ăn trưa`);
+    expect(sent[1]).toContain(`• #${early.id} Gọi lại`);
+    expect(world.ai.requests).toEqual([]);
+    const standing = (await listOpenTasks(env.DB)).filter((item) => item.dueDate === "2026-12-01");
+    expect(standing.map((item) => item.title)).toEqual(
+      expect.arrayContaining(["Vẽ", "Học tiếng Phần"]),
+    );
   });
 });
 
@@ -307,7 +318,7 @@ describe("lượt cron không có gì để làm", () => {
 
     await world.tick("2026-12-02", "00:00");
     expect(boardCalls().map((c) => c.method)).toEqual(["send", "pin", "edit"]);
-    expect(boardCalls()[2]!.content).toContain("📌 **Hôm nay**");
-    expect(world.ai.requests).toHaveLength(1);
+    expect(boardCalls()[2]!.content).toContain("**Hôm nay**");
+    expect(world.ai.requests).toHaveLength(0);
   });
 });

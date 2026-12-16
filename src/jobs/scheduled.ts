@@ -1,11 +1,12 @@
 // Một lượt cron (5 phút). Không có gì đến giờ thì chỉ gọi gateway và đọc D1.
 import { claimJob, releaseJob } from "../db/job-runs";
 import type { Env } from "../env";
-import { dueJobs, type DueJob } from "../logic/schedule";
+import { dueJobs, isLunchQuiet, type DueJob } from "../logic/schedule";
 import { refreshBoardIfStale, updateBoardSafely } from "./board";
 import { sendCheckin } from "./checkin";
 import { sendCustomReminders } from "./reminders";
 import { createRuntime, errorText, type AppDeps, type Runtime } from "./runtime";
+import { ensureStandingTasks } from "./standing";
 import { closeExpiredWeeklyQuestions, finalizeWeek, runWeeklySummary } from "./weekly";
 
 /** Mỗi phần chạy riêng: một phần lỗi không chặn các phần còn lại. */
@@ -30,25 +31,33 @@ async function runDueJob(runtime: Runtime, job: DueJob): Promise<void> {
   if (!(await claimJob(DB, job.key, runtime.now))) return;
   const weekly = job.kind === "weekly-summary";
   try {
+    if (!weekly) await ensureStandingTasks(runtime, job.localDate);
     await (weekly ? runWeeklySummary(runtime, job) : sendCheckin(runtime, job));
   } catch (error) {
     await releaseJob(DB, job.key);
     throw error;
   }
-  if (!weekly) await updateBoardSafely(runtime);
+  // A board edit is still an automatic send. Hold it through lunch; 14:00 refreshes it.
+  if (!weekly && !isLunchQuiet(runtime.now, runtime.env.TIMEZONE)) {
+    await updateBoardSafely(runtime);
+  }
 }
 
 export async function runScheduled(env: Env, deps: AppDeps = {}): Promise<void> {
   const runtime = createRuntime(env, deps);
   const gateway = step("gateway", () => ensureGateway(env));
 
-  await step("nhắc giờ riêng", () => sendCustomReminders(runtime));
+  if (!isLunchQuiet(runtime.now, env.TIMEZONE)) {
+    await step("nhắc giờ riêng", () => sendCustomReminders(runtime));
+  }
   for (const job of dueJobs(runtime.now, {}, env.TIMEZONE)) {
     await step(job.key, () => runDueJob(runtime, job));
   }
   await step("đóng câu hỏi tuần quá hạn", () => closeExpiredWeeklyQuestions(runtime));
   await step("viết bản trạng thái tuần", () => finalizeWeek(runtime));
-  await step("bảng việc", () => refreshBoardIfStale(runtime));
+  if (!isLunchQuiet(runtime.now, env.TIMEZONE)) {
+    await step("bảng việc", () => refreshBoardIfStale(runtime));
+  }
 
   await gateway;
 }

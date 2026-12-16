@@ -74,8 +74,8 @@ describe("tóm tắt tuần", () => {
     await world.tick(SUNDAY, "22:00");
 
     expect(world.rest.sent(WEEKLY)).toEqual([SUMMARY, askWhatToKeep()]);
-    expect(modelsUsed(world)).toEqual(["claude-haiku-5-5", "claude-sonnet-5-5"]);
-    expect(promptText(world.ai.requests[1]!)).toContain("Nộp báo cáo thí nghiệm (xong 2026-12-03)");
+    expect(modelsUsed(world)).toEqual(["claude-sonnet-5-5"]);
+    expect(promptText(world.ai.requests[0]!)).toContain("Nộp báo cáo thí nghiệm (xong 2026-12-03)");
     expect(await getWeeklySummary(env.DB, "2026-11-30")).toMatchObject({ content: SUMMARY });
     expect(await getLatestPendingQuestion(env.DB, "weekly_keep")).toMatchObject({
       status: "open",
@@ -120,7 +120,7 @@ describe("tóm tắt tuần", () => {
     expect(entries.join("\n")).toContain("Trạng thái phiên bản 1");
     expect(await searchArchive(env.DB, "ma tran")).toHaveLength(1);
     // Lưu trữ là chép: dữ liệu gốc còn nguyên.
-    expect(await count("tasks")).toBe(2);
+    expect(await count("tasks")).toBe(4);
     expect(await count("checkins")).toBe(1);
     expect(await count("state_doc")).toBe(2);
 

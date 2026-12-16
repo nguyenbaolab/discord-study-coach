@@ -23,18 +23,18 @@ describe("renderBoard", () => {
     );
     expect(board).toBe(
       [
-        "📋 **Bảng việc** — thứ Ba 01/12",
+        "**Bảng việc** — thứ Ba 01/12",
         "",
-        "🌱 **Đã qua hạn** (khi nào sẵn sàng thì làm, dời hạn cũng được)",
+        "**Quá hạn**",
         "• #4 Hôm qua — hạn T2 30/11 · ~30 phút",
         "",
-        "📌 **Hôm nay**",
+        "**Hôm nay**",
         "• #3 Hôm nay xuống dòng — ~1 giờ 30 phút · độ phức tạp 3/3",
         "",
-        "🗓️ **Sắp tới**",
+        "**Sắp tới**",
         "• #2 Tuần sau — hạn T3 08/12 · độ phức tạp 2/3",
         "",
-        "💭 **Chưa có hạn**",
+        "**Chưa có hạn**",
         "• #1 Không hạn",
       ].join("\n"),
     );
@@ -43,13 +43,13 @@ describe("renderBoard", () => {
   it("omits empty groups and has a friendly empty state", () => {
     const board = renderBoard([makeTask(1)], now);
     expect(board).not.toContain("Hôm nay");
-    expect(renderBoard([makeTask(1, { status: "done" })], now)).toContain("không có việc nào");
+    expect(renderBoard([makeTask(1, { status: "done" })], now)).toContain("Không có việc nào");
   });
 
   it("moves a task to overdue at Helsinki midnight", () => {
     const task = makeTask(1, { dueDate: "2026-12-01" });
     expect(renderBoard([task], new Date("2026-12-01T21:59:00Z"))).toContain("Hôm nay");
-    expect(renderBoard([task], new Date("2026-12-01T22:00:00Z"))).toContain("Đã qua hạn");
+    expect(renderBoard([task], new Date("2026-12-01T22:00:00Z"))).toContain("Quá hạn");
   });
 
   it("stays within 2000 characters, shows every group and counts what is hidden", () => {
@@ -61,7 +61,7 @@ describe("renderBoard", () => {
     const board = renderBoard(tasks, now);
     expect(board.length).toBeLessThanOrEqual(2000);
     expect(board.length).toBeGreaterThan(1500);
-    for (const heading of ["Đã qua hạn", "Hôm nay", "Sắp tới", "Chưa có hạn"]) {
+    for (const heading of ["Quá hạn", "Hôm nay", "Sắp tới", "Chưa có hạn"]) {
       expect(board).toContain(heading);
     }
     const shown = board.match(/^• #/gm)!.length;

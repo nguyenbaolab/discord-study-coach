@@ -96,12 +96,12 @@ export async function morningCheckin(
     generate(ctx, {
       model: MODEL_CHAT,
       limit: MESSAGE_LIMIT,
-      instruction: `Viết tin check-in buổi sáng thật ngắn, chào nhẹ và hỏi kế hoạch hôm nay. ${task}`,
+      instruction: `Viết tin chốt việc buổi sáng, ngắn và thẳng. ${task} Không gợi ý nghỉ, không khen suông.`,
     }),
     clampText(
       lines
-        ? `Chào buổi sáng 🌤️ Nếu bạn muốn, hôm nay có thể bắt đầu theo thứ tự này:\n${lines}\nHôm nay bạn định làm gì?`
-        : "Chào buổi sáng 🌤️ Hôm nay bạn định làm gì? Một việc nhỏ thôi cũng được.",
+        ? `Chốt việc hôm nay, theo thứ tự này:\n${lines}\nLàm lần lượt. Xong việc nào thì báo.`
+        : "Chốt việc hôm nay: chưa có việc nào trong danh sách. Thêm việc thì nói tên và giờ xong.",
       MESSAGE_LIMIT,
     ),
   );
@@ -114,9 +114,9 @@ export async function eveningCheckin(ctx: GeneratorContext): Promise<string> {
       model: MODEL_CHAT,
       limit: MESSAGE_LIMIT,
       instruction:
-        "Viết tin check-in buổi tối thật ngắn: ghi nhận một nỗ lực nhỏ nếu dữ liệu có, rồi hỏi nhẹ hôm nay thế nào. Đừng nhắc hạn hay việc quá hạn (tin nhắc được gửi riêng).",
+        "Viết câu hỏi tiến độ thật ngắn: làm được gì, tới đâu rồi. Chỉ ghi nhận việc đã xong thật. Không gợi ý nghỉ, không khen suông. Đừng nhắc hạn hay việc quá hạn (tin nhắc được gửi riêng).",
     }),
-    "Tối rồi 🌙 Hôm nay của bạn thế nào? Làm được chút nào cũng đáng ghi nhận, còn mệt thì nghỉ cũng ổn.",
+    "Làm được gì, tới đâu rồi? Nêu việc đã xong và phần còn lại.",
   );
 }
 
@@ -129,13 +129,13 @@ export async function weeklySummary(ctx: GeneratorContext): Promise<string> {
     model: MODEL_WEEKLY,
     limit: MESSAGE_LIMIT,
     instruction:
-      "Viết tóm tắt tuần dựa đúng trên dữ liệu: điều đã làm được, nỗ lực đáng khen, điều còn dang dở (nói trung tính), và một lời chúc nhẹ cho tuần mới.",
+      "Viết tóm tắt tuần dựa đúng trên dữ liệu: việc đã xong (chỉ ghi nhận việc xong thật), việc còn mở (nêu việc, không mỉa). Không khen suông, không khuyên nghỉ, không nói không sao. Ngắn.",
   });
 }
 
 /** Câu hỏi sau tóm tắt tuần. Mẫu cố định, không gọi AI. */
 export function askWhatToKeep(): string {
-  return "Tuần sau bạn muốn giữ lại gì? Việc đang tập trung, thói quen hay mục tiêu nào cũng được. Không trả lời cũng không sao, mình sẽ giữ việc chưa xong và những ý chính 💛";
+  return "Tuần sau giữ lại gì? Nêu việc đang làm, thói quen, hoặc mục tiêu. Trả lời trước 20:00 thứ Hai. Không trả lời thì tôi giữ việc chưa xong và các ý chính.";
 }
 
 /**

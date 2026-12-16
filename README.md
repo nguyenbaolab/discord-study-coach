@@ -1,13 +1,13 @@
 ﻿# discord-study-coach
 
-Bot Discord nhẹ nhàng đồng hành việc học và làm việc cho một server riêng 3 thành viên (2 người + bot). Chạy trên Cloudflare Workers: slash command qua HTTP Interactions, một Durable Object giữ kết nối Gateway để đọc tin nhắn thường, Cron Triggers cho check-in và nhắc hạn, D1 lưu dữ liệu, Claude API cho phần trò chuyện. Thiết kế: [docs/DESIGN.md](docs/DESIGN.md).
+Bot Discord nghiêm, ngắn, theo dõi tiến độ học và làm việc cho một server riêng 3 thành viên (2 người + bot). Chạy trên Cloudflare Workers: slash command qua HTTP Interactions, một Durable Object giữ kết nối Gateway để đọc tin nhắn thường, Cron Triggers cho chốt việc, hỏi tiến độ và nhắc hạn, D1 lưu dữ liệu, Claude API cho phần trò chuyện. Thiết kế: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Bot làm gì
 
 | Kênh | Bot làm gì |
 | --- | --- |
 | `#việc` | Giữ một tin "bảng việc" được ghim, tự cập nhật. Trả lời khi bạn nhắn. |
-| `#check-in` | Check-in sáng và tối, nhắc hạn, streak. Tin của người được coach được ghi là check-in. |
+| `#check-in` | Chốt việc 09:00, hỏi tiến độ, nhắc hạn, streak. Tin của người được coach được ghi là check-in. |
 | `#trò-chuyện` | Chat tự do; thêm, xem, xong việc, đặt giờ nhắc, tìm kho lưu trữ bằng lời nói thường. |
 | `#tóm-tắt-tuần` | Tóm tắt tối Chủ nhật, hỏi "tuần sau giữ lại gì?". Chỉ đọc câu trả lời cho câu hỏi đó. |
 
@@ -15,15 +15,20 @@ Lịch (giờ `Europe/Helsinki`, tính cả giờ mùa hè):
 
 | Lúc | Việc |
 | --- | --- |
-| Mỗi ngày 08:00 | Check-in sáng: 2–3 gợi ý việc nên làm, nhắc việc đến hạn hôm đó |
-| Mỗi ngày 21:00 | Check-in tối: hỏi thăm, streak, nhắc việc đến hạn ngày mai, nhắc nhẹ việc quá hạn (mỗi việc một lần) |
+| Mỗi ngày 09:00 | Chốt việc (kể cả cuối tuần): tạo việc chính nếu chưa có, nhắc việc đến hạn hôm đó. Mẫu câu, không gọi AI |
+| Mỗi ngày 12:00 | Hỏi tiến độ. Gửi đúng 12:00 (cửa sổ 4 phút). Mẫu câu, không gọi AI |
+| 12:00–14:00 | Không tự nhắn thêm. Giờ nhắc rơi vào khoảng này gửi lúc 14:00. Cô ấy nhắn thì bot vẫn trả lời |
+| Mỗi ngày 15:00 và 18:00 | Hỏi tiến độ. Mẫu câu, không gọi AI |
+| Mỗi ngày 21:00 | Hỏi tiến độ, streak, nhắc việc đến hạn ngày mai, nhắc việc quá hạn một lần. Gộp check-in tối |
 | Chủ nhật 21:30 | Tóm tắt tuần và câu hỏi |
 | Thứ Hai 20:00 | Hạn trả lời. Không trả lời thì bot tự giữ việc chưa xong và ý chính |
-| Mỗi 5 phút | Gửi giờ nhắc riêng đã đến |
+| Mỗi 5 phút | Gửi giờ nhắc riêng đã đến, trừ giờ nghỉ trưa |
 
-Đổi giờ check-in sáng ở `WEEKDAY_MORNING_CHECKIN` và `WEEKEND_MORNING_CHECKIN` trong [src/logic/schedule.ts](src/logic/schedule.ts) (dạng `HH:MM`, trước 23:00).
+Việc chính mỗi ngày: Vẽ, Học tiếng Phần. Từ 2027-01-06 thêm Bài trên trường công. Cron chạy lại không tạo trùng.
 
-Tin nhắc hạn dùng mẫu câu có sẵn, không gọi AI. AI chỉ được gọi cho check-in, chat, gợi ý việc và tóm tắt tuần (`claude-haiku-5-5`; riêng tóm tắt Chủ nhật dùng `claude-sonnet-5-5`).
+Đổi giờ chốt việc ở `WEEKDAY_MORNING_CHECKIN` và `WEEKEND_MORNING_CHECKIN` trong [src/logic/schedule.ts](src/logic/schedule.ts) (dạng `HH:MM`, trước 23:00). Cả hai đang là `09:00`.
+
+Tin chốt việc, câu hỏi tiến độ và tin nhắc hạn dùng mẫu câu có sẵn, không gọi AI. AI chỉ được gọi cho chat, viết lại bản trạng thái và tóm tắt tuần (`claude-haiku-5-5`; riêng tóm tắt Chủ nhật dùng `claude-sonnet-5-5`).
 
 Slash command (không gọi AI, vẫn chạy khi gateway rớt): `/task add`, `/task done`, `/task list`, `/task next`, `/streak`.
 
@@ -219,8 +224,8 @@ Vậy một bot này nằm trong mức có sẵn của Workers Paid (phí gói t
 
 ## Giới hạn đã biết
 
-- Cron trễ hoặc hỏng quá 60 phút so với giờ hẹn thì bỏ lượt check-in đó, không gửi bù. Giờ nhắc riêng thì vẫn gửi khi cron chạy lại.
-- Nếu Claude lỗi suốt cửa sổ 21:30–22:30 Chủ nhật thì tuần đó không có tóm tắt hay câu hỏi, bản trạng thái giữ nguyên (dữ liệu không mất, tuần sau lưu trữ bù). Check-in thì vẫn gửi bằng câu có sẵn.
+- Cron trễ hoặc hỏng quá 60 phút so với giờ hẹn thì bỏ lượt đó, không gửi bù. Riêng câu 12:00 chỉ gửi trong 4 phút đầu; lỡ mốc thì không gửi trong giờ nghỉ trưa, lần hỏi sau là 15:00. Giờ nhắc riêng vẫn gửi khi cron chạy lại, trừ khoảng 12:00–14:00 thì chờ 14:00.
+- Nếu Claude lỗi suốt cửa sổ 21:30–22:30 Chủ nhật thì tuần đó không có tóm tắt hay câu hỏi, bản trạng thái giữ nguyên (dữ liệu không mất, tuần sau lưu trữ bù). Chốt việc và hỏi tiến độ không gọi Claude.
 - Chỉ **tin đầu tiên** của người được coach trong `#tóm-tắt-tuần` sau câu hỏi được tính là câu trả lời; hãy gộp mọi ý vào một tin. Tin của người còn lại không được tính.
 - Tin được lưu trước khi xử lý: nếu xử lý lỗi giữa chừng, bot không tự trả lời lại tin đó.
 - Gateway rớt lâu quá thời gian Discord cho RESUME thì tin nhắn trong khoảng đó không được đọc lại.

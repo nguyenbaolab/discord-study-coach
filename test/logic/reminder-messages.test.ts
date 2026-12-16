@@ -17,12 +17,13 @@ const reminder = (id: number, kind: ReminderKind, title = `Việc ${id}`): Remin
 });
 
 describe("reminder templates", () => {
-  it.each(KINDS)("has several gentle variants for %s", (kind) => {
+  it.each(KINDS)("has several direct variants for %s", (kind) => {
     const variants = REMINDER_TEMPLATES[kind];
     expect(variants.length).toBeGreaterThanOrEqual(3);
     expect(new Set(variants).size).toBe(variants.length);
     for (const text of variants) {
       expect(text).not.toMatch(/trễ|quên|chưa làm|phải|lại không|thất bại/i);
+      expect(text).not.toMatch(/không sao|nghỉ|hết sức|nhẹ nhàng|từ từ|giỏi/i);
     }
   });
 

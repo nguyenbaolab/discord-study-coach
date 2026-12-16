@@ -47,8 +47,7 @@ const EARLIEST_DATE = "2000-01-01";
 const STALE_LOCK_MS = 60 * 60_000;
 const MAX_DONE_LINES = 60;
 
-export const SUMMARY_FAILED_NOTICE =
-  "Mình chưa viết được bản tóm tắt tuần lúc này, lát nữa mình thử lại nhé 💛";
+export const SUMMARY_FAILED_NOTICE = "Chưa viết được tóm tắt tuần. Tôi thử lại sau.";
 
 /** Ngữ cảnh thường, thêm việc đã xong trong tuần (ngữ cảnh thường chỉ có việc chưa xong). */
 async function weeklyContext(runtime: Runtime, job: DueJob): Promise<string> {

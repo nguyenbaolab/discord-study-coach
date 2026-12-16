@@ -35,10 +35,10 @@ export function renderBoard(
   timeZone: string = DEFAULT_TIME_ZONE,
 ): string {
   const today = localDateOf(now, timeZone);
-  const header = `📋 **Bảng việc** — ${weekdayName(today)} ${today.slice(8, 10)}/${today.slice(5, 7)}`;
+  const header = `**Bảng việc** — ${weekdayName(today)} ${today.slice(8, 10)}/${today.slice(5, 7)}`;
   const open = tasks.filter((task) => task.status === "open").sort(compareByDue);
   if (open.length === 0) {
-    return `${header}\n\nHiện không có việc nào đang mở. Cứ thong thả, muốn thêm thì nhắn mình nhé 🌿`;
+    return `${header}\n\nKhông có việc nào đang mở.`;
   }
 
   const group = (heading: string, match: (due: string | null) => boolean, showDue: boolean) => ({
@@ -46,13 +46,13 @@ export function renderBoard(
     lines: open.filter((t) => match(t.dueDate)).map((t) => boardLine(t, showDue)),
   });
   const overdue = group(
-    "🌱 **Đã qua hạn** (khi nào sẵn sàng thì làm, dời hạn cũng được)",
+    "**Quá hạn**",
     (due) => due !== null && due < today,
     true,
   );
-  const dueToday = group("📌 **Hôm nay**", (due) => due === today, false);
-  const upcoming = group("🗓️ **Sắp tới**", (due) => due !== null && due > today, true);
-  const noDue = group("💭 **Chưa có hạn**", (due) => due === null, false);
+  const dueToday = group("**Hôm nay**", (due) => due === today, false);
+  const upcoming = group("**Sắp tới**", (due) => due !== null && due > today, true);
+  const noDue = group("**Chưa có hạn**", (due) => due === null, false);
   const displayed: Group[] = [overdue, dueToday, upcoming, noDue].filter((g) => g.lines.length > 0);
   // Thứ tự được ưu tiên chỗ khi bảng quá dài.
   const priority = [dueToday, overdue, upcoming, noDue].filter((g) => g.lines.length > 0);

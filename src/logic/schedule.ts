@@ -1,26 +1,35 @@
-// Lịch chạy job theo giờ Europe/Helsinki, dùng với cron 5 phút một lần.
+// Local schedule for a 5-minute cron. Europe/Helsinki, including DST.
 //
-//   thứ Hai–Sáu : check-in sáng WEEKDAY_MORNING_CHECKIN, check-in tối 21:00
-//   thứ Bảy     : check-in sáng WEEKEND_MORNING_CHECKIN, check-in tối 21:00
-//   Chủ nhật    : như thứ Bảy, thêm tóm tắt tuần 21:30 (sau check-in tối)
+//   every day : 09:00 day lock (checkin-morning), progress at 12:00, 15:00, 18:00
+//   every day : 21:00 progress merged with the evening check-in
+//   Sunday    : weekly summary at 21:30, after the 21:00 message
 //
-// Một job "đến giờ" khi giờ hẹn <= now <= giờ hẹn + 60 phút. Cron trễ hoặc mất vài lượt
-// vẫn chạy được trong cửa sổ; quá cửa sổ thì bỏ, không chạy bù.
+// A job is due when scheduledAt <= now <= scheduledAt + window. The default window
+// is 60 minutes. The 12:00 progress check uses a 4-minute window so only the 12:00
+// cron tick sends it; 12:05 is already inside the lunch quiet period.
+// Lunch quiet is [12:00, 14:00). The 12:00 progress message is the exception.
+// Other automatic sends in that span wait until 14:00. Replies to her messages
+// are not scheduled jobs and are not blocked here.
 //
-// Chống trùng: mỗi job có `key` duy nhất theo ngày local. `dueJobs` trả lại job ở mọi
-// lượt cron trong cửa sổ, nên nơi gọi PHẢI `claimJob(db, job.key)` trước khi gửi
-// (và `releaseJob` nếu gửi lỗi). Truyền `ranKeys` chỉ để lọc bớt, không thay claimJob.
+// Callers must claimJob(db, job.key) before sending. ranKeys is only a filter.
 
-import { DEFAULT_TIME_ZONE, localDateOf, startOfWeek, weekdayOf, zonedToUtc } from "./time";
+import { DEFAULT_TIME_ZONE, localDateOf, startOfWeek, toLocalDateTime, weekdayOf, zonedToUtc } from "./time";
 import type { Weekday } from "./time";
 
-export type JobKind = "checkin-morning" | "checkin-evening" | "weekly-summary";
+export type JobKind = "checkin-morning" | "progress" | "checkin-evening" | "weekly-summary";
 
 export const JOB_WINDOW_MINUTES = 60;
+/** Long enough for a slightly late 12:00 tick, short of the 12:05 tick. */
+export const NOON_PROGRESS_WINDOW_MINUTES = 4;
 
-/** Giờ check-in sáng "HH:MM" (giờ local). Cuối tuần tách riêng để dễ đổi. */
-export const WEEKDAY_MORNING_CHECKIN = "08:00";
-export const WEEKEND_MORNING_CHECKIN = "08:00";
+export const LUNCH_START_MINUTES = 12 * 60;
+export const LUNCH_END_MINUTES = 14 * 60;
+
+/** Day-lock time "HH:MM". Weekend stays a separate constant so it can move alone. */
+export const WEEKDAY_MORNING_CHECKIN = "09:00";
+export const WEEKEND_MORNING_CHECKIN = "09:00";
+
+const EVERY_DAY: readonly Weekday[] = [1, 2, 3, 4, 5, 6, 7];
 
 export interface MorningTimes {
   weekday?: string;
@@ -32,23 +41,65 @@ export interface ScheduleRule {
   hour: number;
   minute: number;
   weekdays: readonly Weekday[];
+  windowMinutes: number;
 }
 
-// "HH:MM" -> giờ, phút. Giờ phải trước 23:00 để cửa sổ chạy trễ đóng trước nửa đêm.
+// "HH:MM" -> hour, minute. Must be before 23:00 so a late window still ends before midnight.
 function clock(time: string): { hour: number; minute: number } {
   const match = /^([01]\d|2[0-2]):([0-5]\d)$/.exec(time);
   if (!match) throw new RangeError(`Invalid schedule time (HH:MM, before 23:00): ${time}`);
   return { hour: Number(match[1]), minute: Number(match[2]) };
 }
 
-/** Bảng lịch, xếp theo giờ trong ngày; `dueJobs` giữ nguyên thứ tự này. */
+export function slotLabel(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+/** True from 12:00 inclusive until 14:00 exclusive. */
+export function isLunchQuiet(now: Date, timeZone: string = DEFAULT_TIME_ZONE): boolean {
+  const { minutesOfDay } = toLocalDateTime(now, timeZone);
+  return minutesOfDay >= LUNCH_START_MINUTES && minutesOfDay < LUNCH_END_MINUTES;
+}
+
+/** Schedule table, ordered through the day. dueJobs keeps this order. */
 export function buildSchedule(morning: MorningTimes = {}): ScheduleRule[] {
   const { weekday = WEEKDAY_MORNING_CHECKIN, weekend = WEEKEND_MORNING_CHECKIN } = morning;
+  const progress = (time: string, windowMinutes: number): ScheduleRule => ({
+    kind: "progress",
+    ...clock(time),
+    weekdays: EVERY_DAY,
+    windowMinutes,
+  });
   return [
-    { kind: "checkin-morning", ...clock(weekday), weekdays: [1, 2, 3, 4, 5] },
-    { kind: "checkin-morning", ...clock(weekend), weekdays: [6, 7] },
-    { kind: "checkin-evening", hour: 21, minute: 0, weekdays: [1, 2, 3, 4, 5, 6, 7] },
-    { kind: "weekly-summary", hour: 21, minute: 30, weekdays: [7] },
+    {
+      kind: "checkin-morning",
+      ...clock(weekday),
+      weekdays: [1, 2, 3, 4, 5],
+      windowMinutes: JOB_WINDOW_MINUTES,
+    },
+    {
+      kind: "checkin-morning",
+      ...clock(weekend),
+      weekdays: [6, 7],
+      windowMinutes: JOB_WINDOW_MINUTES,
+    },
+    progress("12:00", NOON_PROGRESS_WINDOW_MINUTES),
+    progress("15:00", JOB_WINDOW_MINUTES),
+    progress("18:00", JOB_WINDOW_MINUTES),
+    {
+      kind: "checkin-evening",
+      hour: 21,
+      minute: 0,
+      weekdays: EVERY_DAY,
+      windowMinutes: JOB_WINDOW_MINUTES,
+    },
+    {
+      kind: "weekly-summary",
+      hour: 21,
+      minute: 30,
+      weekdays: [7],
+      windowMinutes: JOB_WINDOW_MINUTES,
+    },
   ];
 }
 
@@ -56,24 +107,30 @@ export const SCHEDULE: readonly ScheduleRule[] = buildSchedule();
 
 export interface DueJob {
   kind: JobKind;
-  /** Ví dụ "checkin-morning:2026-12-01". */
+  /** "checkin-morning:2026-12-01" or "progress:2026-12-01:12:00". */
   key: string;
-  /** Ngày local của giờ hẹn. */
+  /** Local date of the scheduled time. */
   localDate: string;
-  /** Thứ Hai của tuần chứa `localDate` (khoá của tóm tắt tuần). */
+  /** Monday of the week containing localDate (weekly summary key). */
   weekStart: string;
-  /** Giờ hẹn, UTC ISO. */
+  /** "HH:MM" local. */
+  slot: string;
+  /** Scheduled instant, UTC ISO. */
   scheduledAt: string;
-  /** Số phút trễ so với giờ hẹn (làm tròn xuống). */
+  /** Minutes late, floored. */
   lateMinutes: number;
 }
 
 export interface LastRunInfo {
-  /** Các job key đã chạy. */
+  /** Job keys that already ran. */
   ranKeys?: Iterable<string>;
 }
 
-export function jobKey(kind: JobKind, localDate: string): string {
+export function jobKey(kind: JobKind, localDate: string, slot?: string): string {
+  if (kind === "progress") {
+    if (slot === undefined) throw new RangeError("progress jobs need a slot");
+    return `progress:${localDate}:${slot}`;
+  }
   return `${kind}:${localDate}`;
 }
 
@@ -83,7 +140,7 @@ export function dueJobs(
   timeZone: string = DEFAULT_TIME_ZONE,
   schedule: readonly ScheduleRule[] = SCHEDULE,
 ): DueJob[] {
-  // Mọi cửa sổ đều đóng trước nửa đêm nên chỉ cần xét ngày hôm nay.
+  // Every window closes before midnight, so only today can be due.
   const today = localDateOf(now, timeZone);
   const weekday = weekdayOf(today);
   const ran = new Set(lastRunInfo.ranKeys ?? []);
@@ -92,14 +149,16 @@ export function dueJobs(
     if (!rule.weekdays.includes(weekday)) continue;
     const scheduledAt = zonedToUtc(today, rule.hour, rule.minute, timeZone);
     const lateMs = now.getTime() - scheduledAt.getTime();
-    if (lateMs < 0 || lateMs > JOB_WINDOW_MINUTES * 60_000) continue;
-    const key = jobKey(rule.kind, today);
+    if (lateMs < 0 || lateMs > rule.windowMinutes * 60_000) continue;
+    const slot = slotLabel(rule.hour, rule.minute);
+    const key = jobKey(rule.kind, today, slot);
     if (ran.has(key)) continue;
     jobs.push({
       kind: rule.kind,
       key,
       localDate: today,
       weekStart: startOfWeek(today),
+      slot,
       scheduledAt: scheduledAt.toISOString(),
       lateMinutes: Math.floor(lateMs / 60_000),
     });

@@ -31,7 +31,7 @@ export interface GatewayMessage {
 
 const USER_MESSAGE_TYPES = new Set([0, 19]);
 
-export const WEEKLY_ANSWER_ACK = "Mình ghi nhớ rồi nhé. Chúc bạn một tuần nhẹ nhàng 💛";
+export const WEEKLY_ANSWER_ACK = "Đã ghi. Tôi giữ những gì bạn nêu cho tuần sau.";
 
 /** Tin trong #check-in: 05:00–11:59 là sáng, từ 18:00 là tối, còn lại là tự do. */
 export function checkinKind(at: Date, timeZone: string): CheckinKind {

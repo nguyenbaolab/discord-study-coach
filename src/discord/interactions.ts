@@ -101,9 +101,9 @@ function notifyTasksChanged({ env, ctx, deps }: Context): void {
 async function addTask(context: Context, options: OptionValue[]): Promise<Response> {
   const { env, now, today } = context;
   const title = stringOption(options, "title")?.replace(/\s+/g, " ");
-  if (!title) return whisper("Bạn ghi giúp mình tên việc nhé 🌱");
+  if (!title) return whisper("Thiếu tên việc.");
   if (title.length > TITLE_MAX_LENGTH) {
-    return whisper(`Tên việc hơi dài, bạn rút còn ${TITLE_MAX_LENGTH} ký tự giúp mình nhé.`);
+    return whisper(`Tên việc hơi dài. Rút còn ${TITLE_MAX_LENGTH} ký tự.`);
   }
 
   let dueDate: string | null = null;
@@ -112,13 +112,11 @@ async function addTask(context: Context, options: OptionValue[]): Promise<Respon
     dueDate = parseDue(dueText, today);
     if (!dueDate) {
       return whisper(
-        `Mình chưa hiểu hạn “${truncate(dueText, 50)}”. Bạn thử YYYY-MM-DD, “hôm nay”, “mai”, “thứ 6” hoặc “chủ nhật” nhé.`,
+        `Chưa hiểu hạn “${truncate(dueText, 50)}”. Dùng YYYY-MM-DD, “hôm nay”, “mai”, “thứ 6” hoặc “chủ nhật”.`,
       );
     }
     if (dueDate < today) {
-      return whisper(
-        `Ngày ${formatDate(dueDate, today)} đã qua rồi, bạn kiểm tra lại giúp mình nhé.`,
-      );
+      return whisper(`Ngày ${formatDate(dueDate, today)} đã qua. Chọn ngày khác.`);
     }
   }
 
@@ -128,15 +126,13 @@ async function addTask(context: Context, options: OptionValue[]): Promise<Respon
     const time = parseTime(remindText);
     if (!time) {
       return whisper(
-        `Mình chưa hiểu giờ “${truncate(remindText, 50)}”. Bạn ghi dạng HH:MM, ví dụ 15:00 nhé.`,
+        `Chưa hiểu giờ “${truncate(remindText, 50)}”. Dùng HH:MM, ví dụ 15:00.`,
       );
     }
     remindAt = localToUtc(dueDate ?? today, time, env.TIMEZONE);
     if (remindAt <= now) {
       if (dueDate) {
-        return whisper(
-          "Giờ nhắc đó hôm nay đã qua mất rồi. Bạn chọn giờ muộn hơn hoặc bỏ phần nhắc nhé.",
-        );
+        return whisper("Giờ nhắc đó hôm nay đã qua. Chọn giờ muộn hơn hoặc bỏ phần nhắc.");
       }
       remindAt = localToUtc(addDays(today, 1), time, env.TIMEZONE);
     }
@@ -148,14 +144,14 @@ async function addTask(context: Context, options: OptionValue[]): Promise<Respon
     estimateMinutes = parseEstimate(estimateText);
     if (estimateMinutes === null) {
       return whisper(
-        `Mình chưa hiểu thời gian “${truncate(estimateText, 50)}”. Bạn thử “45”, “30p”, “2h” hoặc “1h30” nhé.`,
+        `Chưa hiểu thời gian “${truncate(estimateText, 50)}”. Dùng “45”, “30p”, “2h” hoặc “1h30”.`,
       );
     }
   }
 
   const complexity = options.find((option) => option.name === "complexity")?.value ?? null;
   if (complexity !== null && complexity !== 1 && complexity !== 2 && complexity !== 3) {
-    return whisper("Độ khó chỉ từ 1 đến 3 thôi bạn nhé.");
+    return whisper("Độ khó chỉ từ 1 đến 3.");
   }
 
   const task = await createTask(
@@ -170,7 +166,7 @@ async function addTask(context: Context, options: OptionValue[]): Promise<Respon
     now,
   );
   notifyTasksChanged(context);
-  return reply(`📝 Mình ghi lại rồi nhé:\n${formatTaskLine(task, today, env.TIMEZONE)}`);
+  return reply(`Đã ghi:\n${formatTaskLine(task, today, env.TIMEZONE)}`);
 }
 
 async function finishTask(context: Context, task: Task): Promise<Response> {
@@ -178,21 +174,21 @@ async function finishTask(context: Context, task: Task): Promise<Response> {
   const done = await completeTask(env.DB, task.id, { doneDate: today, now });
   if (!done) return alreadyDone(task);
   notifyTasksChanged(context);
-  let content = `🎉 Xong rồi: \`#${done.id}\` ${done.title}. Giỏi lắm!`;
+  let content = `Xong: \`#${done.id}\` ${done.title}.`;
   if (done.remindAt && !done.remindSentAt && new Date(done.remindAt) > now) {
-    content += `\n(Mình cũng bỏ lời nhắc ${formatRemindAt(done.remindAt, today, env.TIMEZONE)}.)`;
+    content += `\nĐã bỏ nhắc ${formatRemindAt(done.remindAt, today, env.TIMEZONE)}.`;
   }
   return reply(content);
 }
 
 function alreadyDone(task: Task): Response {
-  return whisper(`Việc \`#${task.id}\` ${task.title} đã xong từ trước rồi nè ✅`);
+  return whisper(`Việc \`#${task.id}\` ${task.title} đã xong từ trước.`);
 }
 
 async function doneTask(context: Context, options: OptionValue[]): Promise<Response> {
   const { env, today } = context;
   const query = stringOption(options, "task");
-  if (!query) return whisper("Bạn chọn giúp mình việc nào đã xong nhé.");
+  if (!query) return whisper("Chọn việc đã xong.");
 
   // Xét id trước: nếu để findTasks lo, id của việc đã xong sẽ bị đem tìm như một phần tiêu đề.
   const idMatch = /^#?(\d+)$/.exec(query);
@@ -205,7 +201,7 @@ async function doneTask(context: Context, options: OptionValue[]): Promise<Respo
   const best = matches[0];
   if (!best) {
     return whisper(
-      `Mình không thấy việc chưa xong nào khớp “${truncate(query, 100)}”. Bạn xem lại bằng /task list nhé.`,
+      `Không thấy việc chưa xong khớp “${truncate(query, 100)}”. Xem /task list.`,
     );
   }
   if (best.score >= CONFIDENT_SCORE && best.score > (matches[1]?.score ?? 0)) {
@@ -213,7 +209,7 @@ async function doneTask(context: Context, options: OptionValue[]): Promise<Respo
   }
   const lines = matches.map((match) => formatTaskLine(match.task, today, env.TIMEZONE));
   return whisper(
-    `Mình chưa chắc bạn muốn nói việc nào. Bạn chọn trong gợi ý hoặc gõ số của việc nhé:\n${lines.join("\n")}`,
+    `Chưa chắc việc nào. Chọn trong gợi ý hoặc gõ số của việc:\n${lines.join("\n")}`,
   );
 }
 
@@ -232,13 +228,13 @@ function joinWithinLimit(header: string, lines: string[]): string {
   return shown.join("\n");
 }
 
-const NOTHING_OPEN = "Hiện không còn việc nào đang chờ. Nghỉ ngơi một chút cũng tốt nha 🌿";
+const NOTHING_OPEN = "Không còn việc đang chờ.";
 
 async function listTasks({ env, today }: Context): Promise<Response> {
   const tasks = await listOpenTasks(env.DB);
   if (tasks.length === 0) return reply(NOTHING_OPEN);
   const lines = tasks.map((task) => formatTaskLine(task, today, env.TIMEZONE));
-  return reply(joinWithinLimit(`📋 Việc đang chờ (${tasks.length}):`, lines));
+  return reply(joinWithinLimit(`Việc đang chờ (${tasks.length}):`, lines));
 }
 
 async function nextTasks({ env, deps, now, today }: Context): Promise<Response> {
@@ -247,24 +243,24 @@ async function nextTasks({ env, deps, now, today }: Context): Promise<Response> 
   const ranked = deps.rankNextTasks ? deps.rankNextTasks(tasks, now) : tasks;
   const top = ranked.slice(0, NEXT_COUNT).map((item) => ("task" in item ? item.task : item));
   if (top.length === 0) {
-    return reply("Lúc này mình chưa có gợi ý nào. Bạn xem /task list nhé 🌿");
+    return reply("Chưa có gợi ý. Xem /task list.");
   }
   const lines = top.map(
     (task, index) => `${index + 1}. ${formatTaskLine(task, today, env.TIMEZONE)}`,
   );
-  return reply(`🌱 Bạn có thể làm tiếp:\n${lines.join("\n")}\nCứ bắt đầu từ việc đầu tiên nhé.`);
+  return reply(`Làm tiếp, theo thứ tự:\n${lines.join("\n")}\nBắt đầu từ việc 1.`);
 }
 
 async function showStreak({ env, now, today }: Context): Promise<Response> {
   const dates = await listActivityDates(env.DB, env.COACHEE_USER_ID, { to: today });
   const { current, activeToday } = computeStreak(dates, now, env.TIMEZONE);
   if (current === 0) {
-    return reply("🌱 Chuỗi mới đang chờ bạn. Một check-in hoặc một việc nhỏ hôm nay là đủ để bắt đầu.");
+    return reply("Chuỗi: 0 ngày. Hôm nay chưa có check-in hay việc xong.");
   }
   const tail = activeToday
-    ? "Hôm nay đã được tính rồi, tuyệt lắm!"
-    : "Hôm nay chỉ cần một check-in hoặc một việc nhỏ là chuỗi dài thêm.";
-  return reply(`🔥 Chuỗi hiện tại: ${current} ngày liên tiếp. ${tail}`);
+    ? "Hôm nay đã được tính."
+    : "Hôm nay chưa có check-in hay việc xong.";
+  return reply(`Chuỗi: ${current} ngày. ${tail}`);
 }
 
 async function runCommand(context: Context, interaction: Interaction): Promise<Response> {
@@ -284,7 +280,7 @@ async function runCommand(context: Context, interaction: Interaction): Promise<R
         return nextTasks(context);
     }
   }
-  return whisper("Mình chưa biết lệnh này.");
+  return whisper("Không có lệnh này.");
 }
 
 /** Gợi ý việc chưa xong cho ô `task` của /task done; value là id. */
@@ -345,7 +341,7 @@ export async function handleInteraction(
       return await runCommand(context, interaction);
     } catch (error) {
       console.error("Slash command failed", error);
-      return whisper("Mình đang gặp chút trục trặc, bạn thử lại sau một lát nhé 🙏");
+      return whisper("Lệnh trục trặc. Thử lại.");
     }
   }
   if (interaction?.type === InteractionType.AUTOCOMPLETE) {

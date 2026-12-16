@@ -39,7 +39,7 @@ describe("runChat", () => {
     expect(request.model).toBe("claude-haiku-5-5");
     expect(request.system![0]!.cache_control).toEqual({ type: "ephemeral" });
     expect(request.system![0]!.text).toContain(TONE_RULES);
-    for (const rule of ["Không trách móc", "bị theo dõi", "Không ép", "3 thành viên", "kênh đều chung"]) {
+    for (const rule of ["Không mỉa mai", "khủng hoảng tinh thần", "Không gợi ý nghỉ", "3 thành viên", "kênh đều chung"]) {
       expect(request.system![0]!.text).toContain(rule);
     }
     const content = request.messages[0]!.content as ContentBlock[];

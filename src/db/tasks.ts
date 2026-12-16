@@ -154,6 +154,21 @@ export async function getTask(db: D1Database, id: number): Promise<Task | null> 
   return row ? toTask(row) : null;
 }
 
+/** Any status. Used so a finished daily task is not created again the same day. */
+export async function findTaskByTitleAndDue(
+  db: D1Database,
+  title: string,
+  dueDate: string,
+): Promise<Task | null> {
+  const row = await db
+    .prepare(
+      `SELECT * FROM tasks WHERE title = ? AND due_date = ? ORDER BY id LIMIT 1`,
+    )
+    .bind(cleanTitle(title), assertLocalDate(dueDate))
+    .first<TaskRow>();
+  return row ? toTask(row) : null;
+}
+
 /**
  * Sửa việc. Đổi hạn sang giá trị khác thì xoá 3 cờ đã nhắc;
  * đổi giờ nhắc riêng sang giá trị khác thì xoá remindSentAt.

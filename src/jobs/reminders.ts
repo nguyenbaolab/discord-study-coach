@@ -3,6 +3,7 @@ import { claimJob, releaseJob } from "../db/job-runs";
 import { listDueCustomReminders, markCustomReminderSent, type Task } from "../db/tasks";
 import { renderReminderMessages } from "../logic/reminder-messages";
 import { customReminders } from "../logic/reminders";
+import { isLunchQuiet } from "../logic/schedule";
 import { sendAndRecord } from "./outbox";
 import { errorText, type Runtime } from "./runtime";
 
@@ -19,6 +20,8 @@ const lockKey = (task: Task): string => `reminder:${task.id}:${task.remindAt}`;
 /** Gửi mọi giờ nhắc riêng đã đến vào #check-in. Không có gì thì chỉ đọc D1. */
 export async function sendCustomReminders(runtime: Runtime): Promise<void> {
   const { env, now } = runtime;
+  // Leave remind_sent_at unset so the first cron at or after 14:00 sends these.
+  if (isLunchQuiet(now, env.TIMEZONE)) return;
   const due = await listDueCustomReminders(env.DB, now);
   if (due.length === 0) return;
 

@@ -79,11 +79,11 @@ describe("/task add", () => {
   it.each([
     [{ title: "   " }, "tên việc"],
     [{ title: "a".repeat(201) }, "hơi dài"],
-    [{ title: "a", due: "hôm nào đó" }, "chưa hiểu hạn"],
+    [{ title: "a", due: "hôm nào đó" }, "Chưa hiểu hạn"],
     [{ title: "a", due: "2026-11-30" }, "đã qua"],
-    [{ title: "a", remind: "25:00" }, "chưa hiểu giờ"],
+    [{ title: "a", remind: "25:00" }, "Chưa hiểu giờ"],
     [{ title: "a", due: "hôm nay", remind: "08:00" }, "đã qua"],
-    [{ title: "a", estimate: "lâu lắm" }, "chưa hiểu thời gian"],
+    [{ title: "a", estimate: "lâu lắm" }, "Chưa hiểu thời gian"],
     [{ title: "a", complexity: 5 }, "1 đến 3"],
   ] as [Record<string, string | number>, string][])(
     "rejects %j privately without writing",
@@ -115,7 +115,7 @@ describe("/task done", () => {
     const onTasksChanged = vi.fn();
     const first = await run(taskCommand("done", { task: String(task.id) }), { onTasksChanged });
     expect(first.flags).toBeUndefined();
-    expect(first.content).toContain("Xong rồi");
+    expect(first.content).toContain("Xong:");
     expect(await getTask(env.DB, task.id)).toMatchObject({
       status: "done",
       doneDate: "2026-12-01",
@@ -149,7 +149,7 @@ describe("/task done", () => {
     for (const query of ["bài tập", "bài kiểm"]) {
       const reply = await run(taskCommand("done", { task: query }));
       expect(reply.flags).toBe(EPHEMERAL);
-      expect(reply.content).toContain("chưa chắc");
+      expect(reply.content).toContain("Chưa chắc");
     }
     expect(await listOpenTasks(env.DB)).toHaveLength(2);
   });
@@ -158,7 +158,7 @@ describe("/task done", () => {
     for (const query of ["nấu ăn", "#99"]) {
       const reply = await run(taskCommand("done", { task: query }));
       expect(reply.flags).toBe(EPHEMERAL);
-      expect(reply.content).toContain("không thấy");
+      expect(reply.content).toContain("Không thấy");
     }
   });
 
@@ -207,7 +207,7 @@ describe("/task list", () => {
   });
 
   it("says when there is nothing to do", async () => {
-    expect((await run(taskCommand("list"))).content).toContain("không còn việc");
+    expect((await run(taskCommand("list"))).content).toContain("Không còn việc");
   });
 
   it("stays within 2000 characters and says how many are hidden", async () => {
@@ -250,14 +250,14 @@ describe("/task next", () => {
   it("skips the ranker when there is nothing open", async () => {
     const rank = vi.fn<RankNextTasks>(() => []);
     const { content } = await run(taskCommand("next"), { rankNextTasks: rank });
-    expect(content).toContain("không còn việc");
+    expect(content).toContain("Không còn việc");
     expect(rank).not.toHaveBeenCalled();
   });
 
   it("handles an empty ranking and a throwing ranker", async () => {
     await byTitle();
     expect((await run(taskCommand("next"), { rankNextTasks: () => [] })).content).toContain(
-      "chưa có gợi ý",
+      "Chưa có gợi ý",
     );
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const reply = await run(taskCommand("next"), {
@@ -294,8 +294,8 @@ describe("/streak", () => {
     expect(content).toContain("đã được tính");
   });
 
-  it("is gentle when there is no streak", async () => {
-    expect((await run(streakCommand)).content).toContain("Chuỗi mới");
+  it("states a zero streak without a pep talk", async () => {
+    expect((await run(streakCommand)).content).toContain("0 ngày");
   });
 });
 

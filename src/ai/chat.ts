@@ -19,12 +19,10 @@ export const MAX_CHAT_TURNS = 5;
 export const DISCORD_LIMIT = 2000;
 const CHAT_MAX_TOKENS = 2048;
 
-export const CHAT_ERROR_REPLY =
-  "Mình đang hơi trục trặc nên chưa trả lời được. Bạn nhắn lại sau một chút nhé 💛";
+export const CHAT_ERROR_REPLY = "Chưa trả lời được. Nhắn lại.";
 export const CHAT_ERROR_AFTER_CHANGE_REPLY =
-  "Mình đã lưu thay đổi vào bảng việc rồi, nhưng đang hơi trục trặc nên chưa trả lời trọn vẹn được 💛";
-export const CHAT_UNFINISHED_REPLY =
-  "Mình chưa làm trọn được yêu cầu này. Bạn nói lại ngắn hơn một chút giúp mình nhé.";
+  "Đã lưu việc. Chưa trả lời hết. Nhắn lại nếu cần.";
+export const CHAT_UNFINISHED_REPLY = "Chưa làm xong yêu cầu. Nói lại ngắn hơn.";
 
 export type ChatEnv = Pick<
   Env,

@@ -1,4 +1,4 @@
-// Mẫu câu nhắc có sẵn, không gọi AI. Giọng nhẹ nhàng, không trách.
+// Fixed reminder lines. No model call. Direct, not sarcastic.
 
 import {
   DISCORD_MESSAGE_LIMIT,
@@ -14,28 +14,28 @@ const MAX_TITLE = 150;
 
 export const REMINDER_TEMPLATES: Readonly<Record<ReminderKind, readonly string[]>> = {
   custom: [
-    "⏰ Đến giờ bạn hẹn rồi nè:",
-    "⏰ Mình nhắc như đã hẹn nhé:",
-    "⏰ Ting! Lời nhắc bạn đặt đây:",
-    "⏰ Bạn nhờ mình nhắc giờ này:",
+    "Đến giờ đã hẹn:",
+    "Nhắc đúng giờ đã đặt:",
+    "Đúng giờ. Việc cần làm:",
+    "Giờ đã chốt. Bắt đầu:",
   ],
   dueMorning: [
-    "☀️ Chào buổi sáng! Hôm nay là hạn của:",
-    "☀️ Nhắc nhẹ đầu ngày, mấy việc đến hạn hôm nay:",
-    "☀️ Sáng nay mình gửi bạn việc có hạn trong ngày:",
-    "☀️ Ngày mới nhé! Đến hạn hôm nay có:",
+    "Hôm nay đến hạn:",
+    "Việc hạn trong hôm nay:",
+    "Đến hạn hôm nay, làm trong ngày:",
+    "Hạn hôm nay:",
   ],
   dueEve: [
-    "🌙 Ngày mai là hạn của mấy việc này, bạn xem qua nhé:",
-    "🌙 Báo trước một chút để bạn dễ sắp xếp, hạn ngày mai:",
-    "🌙 Mình nhắc sớm nè, đến hạn vào ngày mai:",
-    "🌙 Chuẩn bị nhẹ cho ngày mai nhé, sắp đến hạn:",
+    "Ngày mai đến hạn:",
+    "Hạn ngày mai:",
+    "Việc đến hạn ngày mai:",
+    "Sắp đến hạn, ngày mai:",
   ],
   overdue: [
-    "🌱 Mấy việc này đã qua hạn một chút. Không sao đâu, khi nào tiện mình xem lại hoặc dời hạn nhé:",
-    "🌱 Nhắc nhẹ một lần thôi: các việc dưới đây đã qua hạn, bạn muốn làm tiếp hay đổi hạn đều được:",
-    "🌱 Có việc đã qua hạn, cứ từ từ nha. Cần chia nhỏ hay dời ngày thì nhắn mình:",
-    "🌱 Gửi bạn mấy việc đã qua ngày hẹn, làm theo nhịp của bạn là được:",
+    "Đã quá hạn. Nói lý do, hoặc chốt giờ xong:",
+    "Quá hạn. Chưa xong thì chia nhỏ và chốt giờ:",
+    "Việc dưới đây quá hạn. Báo lý do và giờ xong:",
+    "Quá hạn. Làm tiếp hoặc dời hạn, rồi báo giờ:",
   ],
 };
 

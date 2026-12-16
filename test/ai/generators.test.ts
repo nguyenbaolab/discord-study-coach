@@ -44,13 +44,13 @@ describe("generators", () => {
     expect(sent).not.toContain("Delta");
   });
 
-  it("falls back to friendly templates when the API fails", async () => {
+  it("falls back to direct templates when the API fails", async () => {
     const fail = () => fakeFetch(() => errorReply(500));
     expect(await morningCheckin(ctx(fail()), suggestions)).toContain(
       "1. Gamma\n2. Alpha\n3. Beta",
     );
-    expect(await morningCheckin(ctx(fail()), [])).toContain("Chào buổi sáng");
-    expect(await eveningCheckin(ctx(fail()))).toContain("Hôm nay");
+    expect(await morningCheckin(ctx(fail()), [])).toContain("Chốt việc");
+    expect(await eveningCheckin(ctx(fail()))).toContain("Làm được gì");
     await expect(weeklySummary(ctx(fail()))).rejects.toThrow(AnthropicError);
   });
 

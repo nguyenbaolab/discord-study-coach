@@ -41,19 +41,27 @@ export async function getActivePause(clock: PauseClock): Promise<SchedulePause |
 /**
  * Sick: rest of the local day, and every open deadline that is today or earlier
  * moves to tomorrow. Crisis: 24 hours, deadlines stay put.
+ * A later sick report must not shorten an active crisis or move deadlines during it.
  */
 export async function startPause(
   clock: PauseClock,
   kind: PauseKind,
   today: string,
 ): Promise<SchedulePause & { moved: number }> {
-  const until =
+  const existing = await getActivePause(clock);
+  const proposed =
     kind === "sick"
       ? zonedToUtc(addDays(today, 1), 0, 0, clock.timeZone)
       : new Date(clock.now.getTime() + DAY_MS);
-  const pause: SchedulePause = { kind, until: until.toISOString() };
+  const crisisActive = existing?.kind === "crisis";
+  const resultKind: PauseKind = crisisActive || kind === "crisis" ? "crisis" : kind;
+  let until = proposed;
+  if (existing && Date.parse(existing.until) > until.getTime()) {
+    until = new Date(existing.until);
+  }
+  const pause: SchedulePause = { kind: resultKind, until: until.toISOString() };
   await setSetting(clock.db, KEY, JSON.stringify(pause), clock.now);
-  if (kind !== "sick") return { ...pause, moved: 0 };
+  if (kind !== "sick" || crisisActive) return { ...pause, moved: 0 };
 
   const tomorrow = addDays(today, 1);
   let moved = 0;

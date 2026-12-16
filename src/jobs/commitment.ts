@@ -2,6 +2,7 @@
 import { deleteSetting, getSetting, setSetting } from "../db/settings";
 import { getTask } from "../db/tasks";
 import type { CommittedTask } from "../logic/progress-messages";
+import { localDateOf } from "../logic/time";
 
 const KEY = "progress_commitment";
 
@@ -20,8 +21,12 @@ export async function saveCommitment(
   await setSetting(db, KEY, JSON.stringify(commitment), now);
 }
 
-/** The open committed task, or null. A finished or missing task clears the setting. */
-export async function activeCommitment(db: D1Database): Promise<CommittedTask | null> {
+/** The open committed task, or null. A finished, missing, or previous-day commitment is cleared. */
+export async function activeCommitment(
+  db: D1Database,
+  now: Date,
+  timeZone: string,
+): Promise<CommittedTask | null> {
   const raw = await getSetting(db, KEY);
   if (raw === null) return null;
   let stored: StoredCommitment;
@@ -32,7 +37,10 @@ export async function activeCommitment(db: D1Database): Promise<CommittedTask | 
     return null;
   }
   const task = await getTask(db, stored.taskId);
-  if (!task || task.status !== "open") {
+  const finishAt = new Date(stored.finishAt);
+  const stale =
+    !Number.isFinite(finishAt.getTime()) || localDateOf(finishAt, timeZone) < localDateOf(now, timeZone);
+  if (!task || task.status !== "open" || stale) {
     await deleteSetting(db, KEY);
     return null;
   }
@@ -40,6 +48,12 @@ export async function activeCommitment(db: D1Database): Promise<CommittedTask | 
 }
 
 export async function clearCommitment(db: D1Database, taskId: number): Promise<void> {
-  const current = await activeCommitment(db);
-  if (current?.id === taskId) await deleteSetting(db, KEY);
+  const raw = await getSetting(db, KEY);
+  if (raw === null) return;
+  try {
+    const stored = JSON.parse(raw) as StoredCommitment;
+    if (stored.taskId === taskId) await deleteSetting(db, KEY);
+  } catch {
+    await deleteSetting(db, KEY);
+  }
 }

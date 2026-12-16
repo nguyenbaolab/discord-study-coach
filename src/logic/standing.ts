@@ -9,6 +9,11 @@ export interface StandingSpec {
   title: string;
 }
 
+/** Case-insensitive, but diacritics stay. "vẽ" matches "Vẽ"; "Vé" does not. */
+export function sameStandingTitle(title: string, specTitle: string): boolean {
+  return title.normalize("NFC").toLowerCase() === specTitle.normalize("NFC").toLowerCase();
+}
+
 export const DAILY_STANDING: readonly StandingSpec[] = [
   { slug: "draw", title: "Vẽ" },
   { slug: "finnish", title: "Học tiếng Phần" },

@@ -154,21 +154,6 @@ export async function getTask(db: D1Database, id: number): Promise<Task | null> 
   return row ? toTask(row) : null;
 }
 
-/** Any status. Used so a finished daily task is not created again the same day. */
-export async function findTaskByTitleAndDue(
-  db: D1Database,
-  title: string,
-  dueDate: string,
-): Promise<Task | null> {
-  const row = await db
-    .prepare(
-      `SELECT * FROM tasks WHERE title = ? AND due_date = ? ORDER BY id LIMIT 1`,
-    )
-    .bind(cleanTitle(title), assertLocalDate(dueDate))
-    .first<TaskRow>();
-  return row ? toTask(row) : null;
-}
-
 /**
  * Sửa việc. Đổi hạn sang giá trị khác thì xoá 3 cờ đã nhắc;
  * đổi giờ nhắc riêng sang giá trị khác thì xoá remindSentAt.
@@ -245,7 +230,7 @@ export async function completeTask(
   const row = await db
     .prepare(
       `UPDATE tasks SET status = 'done', done_at = ?, done_date = ?
-       WHERE id = ? AND status = 'open' RETURNING *`,
+       WHERE id = ? AND status IN ('open', 'expired') RETURNING *`,
     )
     .bind((input.now ?? new Date()).toISOString(), assertLocalDate(input.doneDate), id)
     .first<TaskRow>();
@@ -296,6 +281,22 @@ export async function listTasksDoneBetween(
     .prepare(
       `SELECT * FROM tasks WHERE status = 'done' AND done_date BETWEEN ? AND ?
        ORDER BY done_at, id`,
+    )
+    .bind(assertLocalDate(from), assertLocalDate(to))
+    .all<TaskRow>();
+  return results.map(toTask);
+}
+
+/** Standing tasks closed without being finished, oldest first. */
+export async function listExpiredTasksBetween(
+  db: D1Database,
+  from: string,
+  to: string,
+): Promise<Task[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM tasks WHERE status = 'expired' AND due_date BETWEEN ? AND ?
+       ORDER BY due_date, id`,
     )
     .bind(assertLocalDate(from), assertLocalDate(to))
     .all<TaskRow>();
@@ -382,7 +383,7 @@ export async function findTasks(
   const idMatch = /^#?(\d+)$/.exec(text);
   if (idMatch) {
     const task = await getTask(db, Number(idMatch[1]));
-    if (task && (options.includeDone || task.status === "open")) {
+    if (task && (options.includeDone || task.status !== "done")) {
       return [{ task, score: 100 }];
     }
     // "#12" chỉ có nghĩa là id; số trần thì thử tiếp như tiêu đề.

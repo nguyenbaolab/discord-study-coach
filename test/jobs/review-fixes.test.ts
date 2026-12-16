@@ -2,11 +2,10 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeTool } from "../../src/ai";
-import { claimJob, createTask, getTask, listActivityDates, listOpenTasks, setSetting } from "../../src/db";
-import { foldVietnamese } from "../../src/db/text";
-import { addDays } from "../../src/logic";
+import { claimJob, createTask, getTask, listActivityDates, listOpenTasks, setSetting, updateTask } from "../../src/db";
+import { addDays, clockForCron } from "../../src/logic";
 import { helsinki } from "../logic/helpers";
-import { CHECKIN, COACHEE, createWorld } from "./harness";
+import { CHECKIN, COACHEE, WEEKLY, createWorld, promptText } from "./harness";
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -16,7 +15,9 @@ afterEach(() => {
 });
 
 const draws = () =>
-  listOpenTasks(env.DB).then((tasks) => tasks.filter((task) => foldVietnamese(task.title) === "ve"));
+  listOpenTasks(env.DB).then((tasks) =>
+    tasks.filter((task) => task.title.normalize("NFC").toLowerCase() === "vẽ"),
+  );
 
 describe("pause", () => {
   it("stops progress checks and overdue reminders, and moves deadlines when she is sick", async () => {
@@ -176,5 +177,143 @@ describe("committed progress and the noon retry", () => {
     await claimJob(env.DB, "checkin-morning:2026-12-01", helsinki("2026-12-01", "08:00"));
     await world.tick("2026-12-01", "09:00");
     expect(world.rest.sent(CHECKIN)[0]).toContain("Chốt việc hôm nay");
+  });
+
+  it("drops a commitment from a previous day", async () => {
+    const world = createWorld();
+    await createTask(env.DB, { title: "Vẽ phác" });
+    await executeTool(
+      "commit_task",
+      { task: "Vẽ phác", finish_by: "16:00" },
+      { db: env.DB, timeZone: "Europe/Helsinki", now: helsinki("2026-12-01", "10:00") },
+    );
+    await world.tick("2026-12-09", "15:00");
+    expect(world.rest.sent(CHECKIN)[0]).not.toContain("chốt xong lúc");
+  });
+});
+
+describe("review recheck", () => {
+  it("does not let a later sick report shorten a crisis pause", async () => {
+    const world = createWorld();
+    const task = await createTask(env.DB, { title: "Nộp bài", dueDate: "2026-12-01" });
+    await executeTool(
+      "pause_schedule",
+      { reason: "crisis" },
+      { db: env.DB, timeZone: "Europe/Helsinki", now: helsinki("2026-12-01", "22:00") },
+    );
+    const sick = await executeTool(
+      "pause_schedule",
+      { reason: "sick" },
+      { db: env.DB, timeZone: "Europe/Helsinki", now: helsinki("2026-12-01", "22:10") },
+    );
+    expect(JSON.parse(sick.content)).toMatchObject({ reason: "crisis", deadlines_moved: 0 });
+    expect(await getTask(env.DB, task.id)).toMatchObject({ dueDate: "2026-12-01", status: "open" });
+    await world.tick("2026-12-02", "09:00");
+    await world.tick("2026-12-02", "12:00");
+    expect(world.rest.sent(CHECKIN)).toEqual([]);
+  });
+
+  it("holds custom reminders and the weekly summary during a pause", async () => {
+    const world = createWorld();
+    await createTask(env.DB, {
+      title: "Gọi lại",
+      remindAt: helsinki("2026-12-01", "15:00"),
+    });
+    await createTask(env.DB, { title: "Bài luận", dueDate: "2026-12-01" });
+    await executeTool(
+      "pause_schedule",
+      { reason: "crisis" },
+      { db: env.DB, timeZone: "Europe/Helsinki", now: helsinki("2026-12-01", "10:00") },
+    );
+    await world.tick("2026-12-01", "15:00");
+    await world.tick("2026-12-01", "21:00");
+    const sent = world.rest.sent(CHECKIN).join("\n");
+    expect(sent).not.toContain("Đến giờ đã hẹn");
+    expect(sent).not.toContain("Giờ đã chốt");
+
+    const sunday = createWorld();
+    await executeTool(
+      "pause_schedule",
+      { reason: "crisis" },
+      { db: env.DB, timeZone: "Europe/Helsinki", now: helsinki("2026-12-06", "21:00") },
+    );
+    await sunday.tick("2026-12-06", "21:30");
+    expect(sunday.rest.sent(WEEKLY)).toEqual([]);
+    expect(sunday.rest.sent(CHECKIN).join("\n")).not.toContain("Tuần sau giữ lại");
+  });
+
+  it("does not recreate a daily task that was postponed the same day", async () => {
+    const world = createWorld();
+    await world.tick("2026-12-01", "09:00");
+    const open = await listOpenTasks(env.DB);
+    const draw = open.find((task) => task.title === "Vẽ");
+    const finnish = open.find((task) => task.title === "Học tiếng Phần");
+    expect(draw).toBeDefined();
+    expect(finnish).toBeDefined();
+    await updateTask(env.DB, draw!.id, { dueDate: "2026-12-02" });
+    await updateTask(env.DB, finnish!.id, { dueDate: null });
+    await world.tick("2026-12-01", "12:00");
+    const after = await listOpenTasks(env.DB);
+    expect(after.filter((task) => task.title === "Vẽ")).toEqual([
+      expect.objectContaining({ id: draw!.id, dueDate: "2026-12-02" }),
+    ]);
+    expect(after.filter((task) => task.title === "Học tiếng Phần")).toEqual([
+      expect.objectContaining({ id: finnish!.id, dueDate: null }),
+    ]);
+  });
+
+  it("moves a duplicate reminder onto the daily task that stays open", async () => {
+    const world = createWorld();
+    await world.tick("2026-12-01", "09:00");
+    const extra = await createTask(env.DB, {
+      title: "Vẽ",
+      dueDate: "2026-12-01",
+      remindAt: helsinki("2026-12-01", "17:00"),
+    });
+    await world.tick("2026-12-01", "12:00");
+    expect((await getTask(env.DB, extra.id))?.status).toBe("expired");
+    const open = await draws();
+    expect(open).toHaveLength(1);
+    expect(open[0]!.remindAt).toBe(helsinki("2026-12-01", "17:00").toISOString());
+    await world.tick("2026-12-01", "17:00");
+    expect(world.rest.sent(CHECKIN).join("\n")).toContain(`• #${open[0]!.id} Vẽ — hạn`);
+  });
+
+  it("does not adopt Vé as the drawing task", async () => {
+    const world = createWorld();
+    const ticket = await createTask(env.DB, { title: "Vé" });
+    await world.tick("2026-12-01", "09:00");
+    expect(await getTask(env.DB, ticket.id)).toMatchObject({
+      title: "Vé",
+      dueDate: null,
+      status: "open",
+    });
+    expect(await draws()).toMatchObject([{ title: "Vẽ", dueDate: "2026-12-01" }]);
+  });
+
+  it("keeps a late cron on the wall clock, so lunch does not send the reminder or a late noon question", async () => {
+    const wall = helsinki("2026-12-01", "12:06");
+    expect(clockForCron(helsinki("2026-12-01", "11:55").getTime(), wall).toISOString()).toBe(
+      wall.toISOString(),
+    );
+    const world = createWorld();
+    await createTask(env.DB, { title: "Gọi lại", remindAt: helsinki("2026-12-01", "11:55") });
+    await world.tick("2026-12-01", "12:06");
+    const atNoon = world.rest.sent(CHECKIN).join("\n");
+    expect(atNoon).toContain("12:00.");
+    expect(atNoon).not.toContain("Gọi lại");
+    await world.tick("2026-12-01", "12:24");
+    expect(world.rest.sent(CHECKIN).filter((message) => message.startsWith("12:00."))).toHaveLength(1);
+    expect(world.rest.sent(CHECKIN).join("\n")).not.toContain("Gọi lại");
+  });
+
+  it("asks why yesterday was missed and still lists that task in the weekly summary", async () => {
+    const world = createWorld();
+    const missed = await createTask(env.DB, { title: "Vẽ", dueDate: "2026-11-30" });
+    await world.tick("2026-12-01", "09:00");
+    expect(world.rest.sent(CHECKIN).join("\n")).toContain("Hôm qua chưa xong Vẽ. Vì sao?");
+    expect((await getTask(env.DB, missed.id))?.status).toBe("expired");
+    await world.tick("2026-12-06", "21:30");
+    expect(promptText(world.ai.requests[0]!)).toContain("không xong 2026-11-30");
   });
 });

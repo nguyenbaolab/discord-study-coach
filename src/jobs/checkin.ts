@@ -2,10 +2,11 @@
 // Scheduled lines are templates. No model call.
 import { listActivityDates } from "../db/activity";
 import { getSetting, setSetting } from "../db/settings";
-import { foldVietnamese } from "../db/text";
 import { listOpenTasks, markTaskReminded, type Task } from "../db/tasks";
 import { renderDayLock, renderProgressCheck, type CommittedTask } from "../logic/progress-messages";
+import { sameStandingTitle } from "../logic/standing";
 import { activeCommitment } from "./commitment";
+import { clearMissedStanding, missedStandingQuestion } from "./standing";
 import { renderReminderMessages } from "../logic/reminder-messages";
 import { eveningReminders, morningReminders, type Reminder } from "../logic/reminders";
 import type { DueJob } from "../logic/schedule";
@@ -35,18 +36,28 @@ async function streakLine({ env, now }: Runtime): Promise<string> {
 }
 
 function standingOpen(tasks: readonly Task[], localDate: string): Task[] {
-  const titles = standingTasksFor(localDate).map((spec) => foldVietnamese(spec.title));
+  const titles = standingTasksFor(localDate).map((spec) => spec.title);
   return titles.flatMap((title) => {
     const task = tasks.find(
-      (item) => foldVietnamese(item.title) === title && item.dueDate === localDate,
+      (item) => sameStandingTitle(item.title, title) && item.dueDate === localDate,
     );
     return task ? [task] : [];
   });
 }
 
 async function progressLine(runtime: Runtime, job: DueJob): Promise<string> {
-  const commitment: CommittedTask | null = await activeCommitment(runtime.env.DB);
+  const commitment: CommittedTask | null = await activeCommitment(
+    runtime.env.DB,
+    runtime.now,
+    runtime.env.TIMEZONE,
+  );
   return renderProgressCheck(job.slot, job.localDate, commitment);
+}
+
+async function withMissed(runtime: Runtime, localDate: string, content: string): Promise<string> {
+  const missed = await missedStandingQuestion(runtime.env.DB, localDate);
+  if (!missed) return content;
+  return `${content}\n\n${missed}`;
 }
 
 // Attach the first reminder block to the greeting when it still fits.
@@ -79,11 +90,9 @@ async function sendProgress(runtime: Runtime, job: DueJob): Promise<void> {
   const { env, now } = runtime;
   const greetedKey = `checkin_greeted:${job.key}`;
   if ((await getSetting(env.DB, greetedKey)) !== null) return;
-  await sendAndRecord(
-    runtime,
-    env.CHANNEL_CHECKIN_ID,
-    await progressLine(runtime, job),
-  );
+  const content = await withMissed(runtime, job.localDate, await progressLine(runtime, job));
+  await sendAndRecord(runtime, env.CHANNEL_CHECKIN_ID, content);
+  await clearMissedStanding(env.DB, job.localDate);
   await setSetting(env.DB, greetedKey, now.toISOString(), now);
 }
 
@@ -115,14 +124,16 @@ export async function sendCheckin(runtime: Runtime, job: DueJob): Promise<void> 
 
   let greeting: string | null = null;
   if (!greeted) {
-    greeting = morning
+    const line = morning
       ? renderDayLock(job.slot, locked)
       : `${await progressLine(runtime, job)}\n\n${await streakLine(runtime)}`;
+    greeting = await withMissed(runtime, job.localDate, line);
   }
 
   const messages = compose(greeting, renderReminderMessages(reminders, now, env.TIMEZONE));
   for (const [index, message] of messages.entries()) {
     await sendAndRecord(runtime, env.CHANNEL_CHECKIN_ID, message.content);
+    if (greeting !== null && index === 0) await clearMissedStanding(env.DB, job.localDate);
     await markSent(runtime, reminders, message.taskIds);
     if (greeting !== null && index === 0 && messages.length > 1) {
       await setSetting(env.DB, greetedKey, now.toISOString(), now);

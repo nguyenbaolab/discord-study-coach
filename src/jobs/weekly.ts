@@ -11,7 +11,7 @@ import { listCheckins } from "../db/checkins";
 import { claimJob, releaseJob } from "../db/job-runs";
 import { getSetting, setSetting } from "../db/settings";
 import { getStateDoc, saveStateDoc } from "../db/state-doc";
-import { listOpenTasks, listTasksDoneBetween } from "../db/tasks";
+import { listExpiredTasksBetween, listOpenTasks, listTasksDoneBetween } from "../db/tasks";
 import {
   createPendingQuestion,
   getLatestPendingQuestion,
@@ -57,7 +57,13 @@ async function weeklyContext(runtime: Runtime, job: DueJob): Promise<string> {
     .map((task) => `- #${task.id} ${truncate(oneLine(task.title), 160)} (xong ${task.doneDate})`);
   const title = `## Việc đã xong trong tuần ${job.weekStart} đến ${job.localDate} (${done.length})`;
   const body = lines.length > 0 ? lines.join("\n") : "(không có)";
-  return `${await loadContext(runtime)}\n\n${title}\n${body}`;
+  const missed = await listExpiredTasksBetween(runtime.env.DB, job.weekStart, job.localDate);
+  const missedLines = missed.map(
+    (task) => `- #${task.id} ${truncate(oneLine(task.title), 160)} (không xong ${task.dueDate})`,
+  );
+  const missedTitle = `## Việc trong tuần không làm (${missed.length})`;
+  const missedBody = missedLines.length > 0 ? missedLines.join("\n") : "(không có)";
+  return `${await loadContext(runtime)}\n\n${title}\n${body}\n\n${missedTitle}\n${missedBody}`;
 }
 
 // Chạy lại sau lỗi thì bỏ qua các bước đã xong: không gọi AI và không gửi tóm tắt lần hai.

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { addCheckin, completeTask, createTask, getTask, listOpenTasks } from "../../src/db";
+import { addCheckin, completeTask, createTask, expireTask, getTask, listOpenTasks } from "../../src/db";
 import { COMMANDS, type InteractionDeps, type RankNextTasks } from "../../src/discord";
 import {
   COACHEE,
@@ -138,6 +138,15 @@ describe("/task done", () => {
     const other = await createTask(env.DB, { title: `bài ${done.id}` });
     await run(taskCommand("done", { task: String(done.id) }));
     expect((await getTask(env.DB, other.id))?.status).toBe("open");
+  });
+
+  it("completes an expired task instead of calling it already done", async () => {
+    const task = await createTask(env.DB, { title: "Vẽ", dueDate: "2026-11-30" });
+    await expireTask(env.DB, task.id);
+    const reply = await run(taskCommand("done", { task: String(task.id) }));
+    expect(reply.content).toContain("Xong:");
+    expect(reply.content).not.toContain("đã xong từ trước");
+    expect(await getTask(env.DB, task.id)).toMatchObject({ status: "done", doneDate: "2026-12-01" });
   });
 
   it("completes by a title ignoring diacritics", async () => {

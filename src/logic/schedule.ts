@@ -56,16 +56,8 @@ export function slotLabel(hour: number, minute: number): string {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
-/**
- * Clock for one cron event. A run a few minutes late keeps the scheduled slot so
- * the noon question can still retry. A run later than that uses wall time, so a
- * stale 12:00 event does not speak deep into the lunch break.
- */
-export function scheduledClock(scheduledTime: number, now: Date): Date {
-  const scheduled = new Date(scheduledTime);
-  const drift = now.getTime() - scheduled.getTime();
-  const slack = NOON_PROGRESS_WINDOW_MINUTES * 60_000;
-  if (Number.isFinite(scheduled.getTime()) && drift >= 0 && drift <= slack) return scheduled;
+/** Wall clock for one cron event. scheduledTime is ignored so a late run stays inside lunch. */
+export function clockForCron(_scheduledTime: number, now: Date): Date {
   return now;
 }
 

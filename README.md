@@ -122,7 +122,10 @@ npx wrangler secret put ANTHROPIC_API_KEY
 
 ### 7. Deploy
 
+Nếu database đã chạy từ trước, áp migration `0002` **trước** khi deploy. Chưa áp thì việc hàng ngày cũ làm các lượt check-in lỗi.
+
 ```sh
+npx wrangler d1 migrations apply discord-study-coach --remote
 npx wrangler deploy
 ```
 

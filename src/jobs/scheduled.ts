@@ -32,16 +32,14 @@ async function runDueJob(runtime: Runtime, job: DueJob): Promise<void> {
   if (!(await claimJob(DB, job.key, runtime.now))) return;
   const weekly = job.kind === "weekly-summary";
   try {
-    if (!weekly) {
-      const pause = await getActivePause({
-        db: DB,
-        now: runtime.now,
-        timeZone: runtime.env.TIMEZONE,
-      });
-      // Claim stays so the slot does not fire when the pause lifts inside the window.
-      if (pause) return;
-      await ensureStandingTasks(runtime, job.localDate);
-    }
+    const pause = await getActivePause({
+      db: DB,
+      now: runtime.now,
+      timeZone: runtime.env.TIMEZONE,
+    });
+    // Claim stays so the slot does not fire when the pause lifts inside the window.
+    if (pause) return;
+    if (!weekly) await ensureStandingTasks(runtime, job.localDate);
     await (weekly ? runWeeklySummary(runtime, job) : sendCheckin(runtime, job));
   } catch (error) {
     await releaseJob(DB, job.key);
@@ -57,7 +55,10 @@ export async function runScheduled(env: Env, deps: AppDeps = {}): Promise<void> 
   const runtime = createRuntime(env, deps);
   const gateway = step("gateway", () => ensureGateway(env));
 
-  if (!isLunchQuiet(runtime.now, env.TIMEZONE)) {
+  const held =
+    isLunchQuiet(runtime.now, env.TIMEZONE) ||
+    (await getActivePause({ db: env.DB, now: runtime.now, timeZone: env.TIMEZONE })) !== null;
+  if (!held) {
     await step("nhắc giờ riêng", () => sendCustomReminders(runtime));
   }
   for (const job of dueJobs(runtime.now, {}, env.TIMEZONE)) {
@@ -65,7 +66,7 @@ export async function runScheduled(env: Env, deps: AppDeps = {}): Promise<void> 
   }
   await step("đóng câu hỏi tuần quá hạn", () => closeExpiredWeeklyQuestions(runtime));
   await step("viết bản trạng thái tuần", () => finalizeWeek(runtime));
-  if (!isLunchQuiet(runtime.now, env.TIMEZONE)) {
+  if (!held) {
     await step("bảng việc", () => refreshBoardIfStale(runtime));
   }
 

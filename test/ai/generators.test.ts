@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   AnthropicError,
   askWhatToKeep,
-  eveningCheckin,
-  morningCheckin,
   rewriteState,
   TONE_RULES,
   weeklySummary,
@@ -17,13 +15,9 @@ const ctx = (fake: ReturnType<typeof fakeFetch>): GeneratorContext => ({
   deps: fake.deps,
 });
 
-const suggestions = ["Gamma", "Alpha", "Beta", "Delta"].map((title) => ({ title }));
-
 describe("generators", () => {
   it("picks Sonnet only for the weekly summary and keeps the tone rules", async () => {
     const cases: [string, (context: GeneratorContext) => Promise<string>][] = [
-      ["claude-haiku-5-5", (c) => morningCheckin(c, suggestions)],
-      ["claude-haiku-5-5", (c) => eveningCheckin(c)],
       ["claude-sonnet-5-5", (c) => weeklySummary(c)],
       ["claude-haiku-5-5", (c) => rewriteState(c, "cũ", "tuần", null)],
     ];
@@ -36,22 +30,8 @@ describe("generators", () => {
     }
   });
 
-  it("passes at most 3 suggestions in the given order", async () => {
-    const fake = fakeFetch(() => textReply("ok"));
-    await morningCheckin(ctx(fake), suggestions);
-    const sent = JSON.stringify(fake.requests[0]!.messages);
-    expect(sent).toContain("1. Gamma\\n2. Alpha\\n3. Beta");
-    expect(sent).not.toContain("Delta");
-  });
-
-  it("falls back to direct templates when the API fails", async () => {
-    const fail = () => fakeFetch(() => errorReply(500));
-    expect(await morningCheckin(ctx(fail()), suggestions)).toContain(
-      "1. Gamma\n2. Alpha\n3. Beta",
-    );
-    expect(await morningCheckin(ctx(fail()), [])).toContain("Chốt việc");
-    expect(await eveningCheckin(ctx(fail()))).toContain("Làm được gì");
-    await expect(weeklySummary(ctx(fail()))).rejects.toThrow(AnthropicError);
+  it("does not replace a failed weekly summary with a fake one", async () => {
+    await expect(weeklySummary(ctx(fakeFetch(() => errorReply(500))))).rejects.toThrow(AnthropicError);
   });
 
   it("rejects truncated output", async () => {
@@ -61,7 +41,7 @@ describe("generators", () => {
 
   it("keeps messages within 2000 and the state within 1500 characters", async () => {
     const fake = fakeFetch(() => textReply("chữ ".repeat(1000)));
-    expect((await eveningCheckin(ctx(fake))).length).toBeLessThanOrEqual(2000);
+    expect((await weeklySummary(ctx(fake))).length).toBeLessThanOrEqual(2000);
     expect((await rewriteState(ctx(fake), "", "t", null)).length).toBeLessThanOrEqual(1500);
   });
 

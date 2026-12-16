@@ -8,7 +8,6 @@ import {
   buildSchedule,
   dueJobs,
   isLunchQuiet,
-  scheduledClock,
   toLocalDateTime,
 } from "../../src/logic";
 import type { DueJob } from "../../src/logic";
@@ -178,14 +177,6 @@ describe("dueJobs", () => {
     });
     const noon = retried.find((job) => job.slot === "12:00" && job.localDate === "2026-11-30");
     expect(noon?.lateMinutes).toBe(5);
-  });
-
-  it("keeps a slightly late cron on its scheduled minute", () => {
-    const slot = helsinki("2026-12-01", "12:00").getTime();
-    const late = new Date(slot + 10 * 60_000);
-    expect(scheduledClock(slot, late).toISOString()).toBe(new Date(slot).toISOString());
-    const deep = new Date(slot + 20 * 60_000);
-    expect(scheduledClock(slot, deep)).toBe(deep);
   });
 
   it("recovers from short cron outages and drops jobs after long ones", () => {

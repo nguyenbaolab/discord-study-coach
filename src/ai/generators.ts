@@ -1,6 +1,5 @@
 // Văn bản cho check-in và tóm tắt tuần. Tin nhắc hạn dùng mẫu câu ở src/logic, không qua AI.
 
-import type { Task } from "../db";
 import type { Env } from "../env";
 import {
   AnthropicError,
@@ -15,7 +14,6 @@ import { systemBlocks, wrapContext } from "./persona";
 
 export const MESSAGE_LIMIT = 2000;
 export const STATE_DOC_LIMIT = 1500;
-const MAX_SUGGESTIONS = 3;
 
 export interface GeneratorContext {
   env: Pick<Env, "ANTHROPIC_API_KEY">;
@@ -23,9 +21,6 @@ export interface GeneratorContext {
   contextText: string;
   deps?: ClientDeps;
 }
-
-export type Suggestion = Pick<Task, "title"> &
-  Partial<Pick<Task, "dueDate" | "estimateMinutes" | "complexity">>;
 
 async function generate(
   ctx: GeneratorContext,
@@ -71,53 +66,6 @@ async function orFallback(result: Promise<string>, fallback: string): Promise<st
     console.error("AI generator used fallback:", error.message);
     return fallback;
   }
-}
-
-function suggestionLine(suggestion: Suggestion, index: number): string {
-  const details = [
-    suggestion.dueDate ? `hạn ${suggestion.dueDate}` : null,
-    suggestion.estimateMinutes ? `khoảng ${suggestion.estimateMinutes} phút` : null,
-    suggestion.complexity ? `độ khó ${suggestion.complexity}/3` : null,
-  ].filter((detail) => detail !== null);
-  const suffix = details.length > 0 ? ` (${details.join(", ")})` : "";
-  return `${index + 1}. ${suggestion.title}${suffix}`;
-}
-
-/** Check-in sáng: diễn đạt tối đa 3 gợi ý đúng theo thứ tự truyền vào. */
-export async function morningCheckin(
-  ctx: GeneratorContext,
-  suggestions: readonly Suggestion[],
-): Promise<string> {
-  const lines = suggestions.slice(0, MAX_SUGGESTIONS).map(suggestionLine).join("\n");
-  const task = lines
-    ? `Gợi ý việc hôm nay, đã xếp thứ tự sẵn:\n${wrapContext(lines)}\nDiễn đạt lại các gợi ý này, giữ đúng thứ tự, không xếp lại, không thêm hay bớt việc.`
-    : "Hôm nay không có gợi ý việc nào; đừng bịa việc.";
-  return orFallback(
-    generate(ctx, {
-      model: MODEL_CHAT,
-      limit: MESSAGE_LIMIT,
-      instruction: `Viết tin chốt việc buổi sáng, ngắn và thẳng. ${task} Không gợi ý nghỉ, không khen suông.`,
-    }),
-    clampText(
-      lines
-        ? `Chốt việc hôm nay, theo thứ tự này:\n${lines}\nLàm lần lượt. Xong việc nào thì báo.`
-        : "Chốt việc hôm nay: chưa có việc nào trong danh sách. Thêm việc thì nói tên và giờ xong.",
-      MESSAGE_LIMIT,
-    ),
-  );
-}
-
-/** Check-in tối: hỏi thăm tiến độ. */
-export async function eveningCheckin(ctx: GeneratorContext): Promise<string> {
-  return orFallback(
-    generate(ctx, {
-      model: MODEL_CHAT,
-      limit: MESSAGE_LIMIT,
-      instruction:
-        "Viết câu hỏi tiến độ thật ngắn: làm được gì, tới đâu rồi. Chỉ ghi nhận việc đã xong thật. Không gợi ý nghỉ, không khen suông. Đừng nhắc hạn hay việc quá hạn (tin nhắc được gửi riêng).",
-    }),
-    "Làm được gì, tới đâu rồi? Nêu việc đã xong và phần còn lại.",
-  );
 }
 
 /**

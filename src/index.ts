@@ -4,7 +4,7 @@ import { updateBoard } from "./jobs/board";
 import { slashRanker } from "./jobs/ranking";
 import { createRuntime } from "./jobs/runtime";
 import { runScheduled } from "./jobs/scheduled";
-import { scheduledClock } from "./logic/schedule";
+import { clockForCron } from "./logic/schedule";
 
 export { GatewayDO } from "./gateway/gateway-do";
 
@@ -35,8 +35,6 @@ export default {
 
   async scheduled(controller, env, _ctx): Promise<void> {
     const now = new Date();
-    await runScheduled(env, {
-      now: () => scheduledClock(controller.scheduledTime, now),
-    });
+    await runScheduled(env, { now: () => clockForCron(controller.scheduledTime, now) });
   },
 } satisfies ExportedHandler<Env>;

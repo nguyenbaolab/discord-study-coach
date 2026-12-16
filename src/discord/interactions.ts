@@ -199,7 +199,7 @@ async function doneTask(context: Context, options: OptionValue[]): Promise<Respo
   const idMatch = /^#?(\d+)$/.exec(query);
   if (idMatch) {
     const task = await getTask(env.DB, Number(idMatch[1]));
-    if (task) return task.status === "open" ? finishTask(context, task) : alreadyDone(task);
+    if (task) return task.status === "done" ? alreadyDone(task) : finishTask(context, task);
   }
 
   const matches = await findTasks(env.DB, query, { preferDueDate: today });

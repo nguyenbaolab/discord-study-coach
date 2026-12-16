@@ -92,7 +92,10 @@ npx wrangler secret list
 
 ## 6. Deploy và đặt Interactions Endpoint URL
 
+Nếu database đã chạy từ trước, áp migration `0002` **trước** khi deploy. Chưa áp thì việc hàng ngày cũ làm các lượt check-in lỗi.
+
 ```powershell
+npx wrangler d1 migrations apply discord-study-coach --remote
 npx wrangler deploy
 ```
 

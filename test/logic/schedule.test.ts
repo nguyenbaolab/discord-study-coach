@@ -8,6 +8,7 @@ import {
   buildSchedule,
   dueJobs,
   isLunchQuiet,
+  scheduledClock,
   toLocalDateTime,
 } from "../../src/logic";
 import type { DueJob } from "../../src/logic";
@@ -32,7 +33,7 @@ function expectedKeys(monday: string): string[] {
   for (let day = 0; day < 7; day++) {
     const date = addDays(monday, day);
     keys.push(
-      `checkin-morning:${date}`,
+      `checkin-morning:${date}:09:00`,
       `progress:${date}:12:00`,
       `progress:${date}:15:00`,
       `progress:${date}:18:00`,
@@ -48,7 +49,7 @@ describe("dueJobs", () => {
     expect(dueJobs(new Date("2026-12-01T07:07:30Z"))).toEqual([
       {
         kind: "checkin-morning",
-        key: "checkin-morning:2026-12-01",
+        key: "checkin-morning:2026-12-01:09:00",
         localDate: "2026-12-01",
         weekStart: "2026-11-30",
         slot: "09:00",
@@ -73,8 +74,8 @@ describe("dueJobs", () => {
   });
 
   it("locks the day at 09:00 on Saturday and Sunday", () => {
-    expect(keysAt("2026-12-05", "09:00")).toEqual(["checkin-morning:2026-12-05"]);
-    expect(keysAt("2026-12-06", "09:00")).toEqual(["checkin-morning:2026-12-06"]);
+    expect(keysAt("2026-12-05", "09:00")).toEqual(["checkin-morning:2026-12-05:09:00"]);
+    expect(keysAt("2026-12-06", "09:00")).toEqual(["checkin-morning:2026-12-06:09:00"]);
     expect(keysAt("2026-12-05", "08:55")).toEqual([]);
     expect(keysAt("2026-12-05", "21:00")).toEqual(["checkin-evening:2026-12-05"]);
     expect(keysAt("2026-12-05", "21:30")).toEqual(["checkin-evening:2026-12-05"]);
@@ -88,9 +89,9 @@ describe("dueJobs", () => {
       dueJobs(helsinki(date, time), {}, undefined, schedule).map((job) => job.key);
     for (const date of ["2026-12-05", "2026-12-06"]) {
       expect(at(date, "09:00")).toEqual([]);
-      expect(at(date, "10:30")).toEqual([`checkin-morning:${date}`]);
+      expect(at(date, "10:30")).toEqual([`checkin-morning:${date}:10:30`]);
     }
-    expect(at("2026-12-04", "09:00")).toEqual(["checkin-morning:2026-12-04"]);
+    expect(at("2026-12-04", "09:00")).toEqual(["checkin-morning:2026-12-04:09:00"]);
     expect(at("2026-12-04", "10:30")).toEqual([]);
   });
 
@@ -150,11 +151,12 @@ describe("dueJobs", () => {
     expect(toLocalDateTime(new Date(noon!.scheduledAt)).minutesOfDay).toBe(720);
   });
 
-  it("sends the noon question only in the 12:00 tick and stays quiet through lunch", () => {
+  it("retries the noon question for 14 minutes and stays quiet after that", () => {
     expect(keysAt("2026-12-01", "11:55")).toEqual([]);
     expect(keysAt("2026-12-01", "12:00")).toEqual(["progress:2026-12-01:12:00"]);
-    expect(keysAt("2026-12-01", "12:04")).toEqual(["progress:2026-12-01:12:00"]);
-    expect(keysAt("2026-12-01", "12:05")).toEqual([]);
+    expect(keysAt("2026-12-01", "12:10")).toEqual(["progress:2026-12-01:12:00"]);
+    expect(keysAt("2026-12-01", "12:14")).toEqual(["progress:2026-12-01:12:00"]);
+    expect(keysAt("2026-12-01", "12:15")).toEqual([]);
     expect(keysAt("2026-12-01", "13:30")).toEqual([]);
     expect(keysAt("2026-12-01", "14:00")).toEqual([]);
     expect(isLunchQuiet(helsinki("2026-12-01", "12:00"))).toBe(true);
@@ -165,10 +167,25 @@ describe("dueJobs", () => {
 
     const missedNoon = runWeek("2026-11-30", (at) => {
       const local = toLocalDateTime(at);
-      return local.hour === 12 && local.minute < 5;
+      return local.hour === 12 && local.minute < 15;
     });
     expect(missedNoon.some((job) => job.slot === "12:00")).toBe(false);
     expect(missedNoon.some((job) => job.kind === "checkin-morning")).toBe(true);
+
+    const retried = runWeek("2026-11-30", (at) => {
+      const local = toLocalDateTime(at);
+      return local.hour === 12 && local.minute === 0;
+    });
+    const noon = retried.find((job) => job.slot === "12:00" && job.localDate === "2026-11-30");
+    expect(noon?.lateMinutes).toBe(5);
+  });
+
+  it("keeps a slightly late cron on its scheduled minute", () => {
+    const slot = helsinki("2026-12-01", "12:00").getTime();
+    const late = new Date(slot + 10 * 60_000);
+    expect(scheduledClock(slot, late).toISOString()).toBe(new Date(slot).toISOString());
+    const deep = new Date(slot + 20 * 60_000);
+    expect(scheduledClock(slot, deep)).toBe(deep);
   });
 
   it("recovers from short cron outages and drops jobs after long ones", () => {

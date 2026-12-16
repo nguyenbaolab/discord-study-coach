@@ -11,6 +11,7 @@ import {
   type TaskComplexity,
 } from "../db";
 import type { Env } from "../env";
+import { isLunchQuiet } from "../logic/schedule";
 import { computeStreak } from "../logic/streak";
 import { toLocalDate } from "../time";
 import { TITLE_MAX_LENGTH } from "./commands";
@@ -166,7 +167,11 @@ async function addTask(context: Context, options: OptionValue[]): Promise<Respon
     now,
   );
   notifyTasksChanged(context);
-  return reply(`Đã ghi:\n${formatTaskLine(task, today, env.TIMEZONE)}`);
+  const moved =
+    remindAt && isLunchQuiet(remindAt, env.TIMEZONE)
+      ? "\nGiờ này nằm trong 12:00–14:00. Nhắc sẽ gửi lúc 14:00."
+      : "";
+  return reply(`Đã ghi:\n${formatTaskLine(task, today, env.TIMEZONE)}${moved}`);
 }
 
 async function finishTask(context: Context, task: Task): Promise<Response> {
@@ -197,15 +202,19 @@ async function doneTask(context: Context, options: OptionValue[]): Promise<Respo
     if (task) return task.status === "open" ? finishTask(context, task) : alreadyDone(task);
   }
 
-  const matches = await findTasks(env.DB, query);
+  const matches = await findTasks(env.DB, query, { preferDueDate: today });
   const best = matches[0];
   if (!best) {
     return whisper(
       `Không thấy việc chưa xong khớp “${truncate(query, 100)}”. Xem /task list.`,
     );
   }
-  if (best.score >= CONFIDENT_SCORE && best.score > (matches[1]?.score ?? 0)) {
-    return finishTask(context, best.task);
+  const todayTied = matches.filter(
+    (match) => match.score === best.score && match.task.dueDate === today,
+  );
+  const todayWins = best.score >= 90 && todayTied.length === 1;
+  if ((best.score >= CONFIDENT_SCORE && best.score > (matches[1]?.score ?? 0)) || todayWins) {
+    return finishTask(context, todayWins ? todayTied[0]!.task : best.task);
   }
   const lines = matches.map((match) => formatTaskLine(match.task, today, env.TIMEZONE));
   return whisper(

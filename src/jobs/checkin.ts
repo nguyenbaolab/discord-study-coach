@@ -2,8 +2,10 @@
 // Scheduled lines are templates. No model call.
 import { listActivityDates } from "../db/activity";
 import { getSetting, setSetting } from "../db/settings";
+import { foldVietnamese } from "../db/text";
 import { listOpenTasks, markTaskReminded, type Task } from "../db/tasks";
-import { renderDayLock, renderProgressCheck } from "../logic/progress-messages";
+import { renderDayLock, renderProgressCheck, type CommittedTask } from "../logic/progress-messages";
+import { activeCommitment } from "./commitment";
 import { renderReminderMessages } from "../logic/reminder-messages";
 import { eveningReminders, morningReminders, type Reminder } from "../logic/reminders";
 import type { DueJob } from "../logic/schedule";
@@ -33,11 +35,18 @@ async function streakLine({ env, now }: Runtime): Promise<string> {
 }
 
 function standingOpen(tasks: readonly Task[], localDate: string): Task[] {
-  const titles = standingTasksFor(localDate).map((spec) => spec.title);
+  const titles = standingTasksFor(localDate).map((spec) => foldVietnamese(spec.title));
   return titles.flatMap((title) => {
-    const task = tasks.find((item) => item.title === title && item.dueDate === localDate);
+    const task = tasks.find(
+      (item) => foldVietnamese(item.title) === title && item.dueDate === localDate,
+    );
     return task ? [task] : [];
   });
+}
+
+async function progressLine(runtime: Runtime, job: DueJob): Promise<string> {
+  const commitment: CommittedTask | null = await activeCommitment(runtime.env.DB);
+  return renderProgressCheck(job.slot, job.localDate, commitment);
 }
 
 // Attach the first reminder block to the greeting when it still fits.
@@ -73,7 +82,7 @@ async function sendProgress(runtime: Runtime, job: DueJob): Promise<void> {
   await sendAndRecord(
     runtime,
     env.CHANNEL_CHECKIN_ID,
-    renderProgressCheck(job.slot, job.localDate),
+    await progressLine(runtime, job),
   );
   await setSetting(env.DB, greetedKey, now.toISOString(), now);
 }
@@ -108,7 +117,7 @@ export async function sendCheckin(runtime: Runtime, job: DueJob): Promise<void> 
   if (!greeted) {
     greeting = morning
       ? renderDayLock(job.slot, locked)
-      : `${renderProgressCheck(job.slot, job.localDate)}\n\n${await streakLine(runtime)}`;
+      : `${await progressLine(runtime, job)}\n\n${await streakLine(runtime)}`;
   }
 
   const messages = compose(greeting, renderReminderMessages(reminders, now, env.TIMEZONE));

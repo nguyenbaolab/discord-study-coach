@@ -4,6 +4,7 @@ import { updateBoard } from "./jobs/board";
 import { slashRanker } from "./jobs/ranking";
 import { createRuntime } from "./jobs/runtime";
 import { runScheduled } from "./jobs/scheduled";
+import { scheduledClock } from "./logic/schedule";
 
 export { GatewayDO } from "./gateway/gateway-do";
 
@@ -32,7 +33,10 @@ export default {
     return new Response("Not found", { status: 404 });
   },
 
-  async scheduled(_controller, env, _ctx): Promise<void> {
-    await runScheduled(env);
+  async scheduled(controller, env, _ctx): Promise<void> {
+    const now = new Date();
+    await runScheduled(env, {
+      now: () => scheduledClock(controller.scheduledTime, now),
+    });
   },
 } satisfies ExportedHandler<Env>;

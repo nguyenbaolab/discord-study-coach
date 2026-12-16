@@ -9,6 +9,9 @@ import {
   type TaskComplexity,
   type TaskPatch,
 } from "../db";
+import { clearCommitment, saveCommitment } from "../jobs/commitment";
+import { startPause, type PauseKind } from "../jobs/pause";
+import { isLunchQuiet } from "../logic/schedule";
 import { toLocalDate } from "../time";
 import { clampText, type ToolDefinition } from "./client";
 import { addDays, formatLocalDateTime, localTimeToUtc } from "./local-time";
@@ -104,6 +107,26 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
       due_date: { type: "string", description: 'Ngày hạn mới YYYY-MM-DD, hoặc "none" để bỏ hạn.' },
     },
     ["task"],
+  ),
+  define(
+    "pause_schedule",
+    "Dừng hỏi tiến độ và nhắc quá hạn. sick: hết ngày hôm nay và dời hạn đang tới hoặc đã quá sang ngày mai. crisis: 24 giờ, không dời hạn. Dùng sick khi cô ấy báo ốm; dùng crisis khi cô ấy nói về khủng hoảng tinh thần hoặc ý định tự hại.",
+    {
+      reason: { type: "string", enum: ["sick", "crisis"], description: '"sick" hoặc "crisis".' },
+    },
+    ["reason"],
+  ),
+  define(
+    "commit_task",
+    "Ghi việc cô ấy vừa chốt và giờ xong. Câu hỏi tiến độ kế tiếp sẽ hỏi đúng việc này.",
+    {
+      task: taskRef,
+      finish_by: {
+        type: "string",
+        description: 'Giờ xong, giờ địa phương: "HH:MM" hoặc "YYYY-MM-DD HH:MM".',
+      },
+    },
+    ["task", "finish_by"],
   ),
   define(
     "set_reminder",
@@ -207,12 +230,31 @@ function reminderInstant(time: string, date: string | undefined, context: ToolCo
   return at;
 }
 
+/** Tell the model to say the reminder moved out of the lunch break. */
+function lunchDeferral(at: Date, timeZone: string): Record<string, string> {
+  if (!isLunchQuiet(at, timeZone)) return {};
+  return {
+    deferred_until_local: "14:00",
+    note: "Giờ này nằm trong 12:00–14:00. Nhắc sẽ gửi lúc 14:00. Phải nói điều này cho cô ấy.",
+  };
+}
+
+function finishBy(text: string, context: ToolContext): { at: Date; label: string } {
+  const match = /^(?:(\d{4}-\d{2}-\d{2})[ T])?(\d{1,2}:\d{2})$/.exec(text);
+  if (!match) throw new RangeError('finish_by must be "HH:MM" or "YYYY-MM-DD HH:MM"');
+  const at = reminderInstant(match[2]!, match[1], context);
+  const local = formatLocalDateTime(at, context.timeZone);
+  const today = toLocalDate(context.now, context.timeZone);
+  return { at, label: local.startsWith(`${today} `) ? local.slice(11) : local };
+}
+
 /** Một việc chưa xong khớp rõ ràng, hoặc câu trả lời yêu cầu hỏi lại. */
 async function resolveTask(
   context: ToolContext,
   query: string,
 ): Promise<{ task: Task } | { outcome: ToolOutcome }> {
-  const matches = await findTasks(context.db, query);
+  const today = toLocalDate(context.now, context.timeZone);
+  const matches = await findTasks(context.db, query, { preferDueDate: today });
   const best = matches[0];
   if (!best) {
     return { outcome: fail("Không tìm thấy việc chưa xong nào khớp. Có thể xem bằng list_tasks.") };
@@ -220,8 +262,12 @@ async function resolveTask(
   const strong = matches.filter((match) => match.score >= 60);
   // Khớp id hoặc nguyên tiêu đề và không có việc nào ngang điểm thì chọn luôn.
   const uniqueExact = best.score >= 90 && (matches[1]?.score ?? 0) < best.score;
-  if (uniqueExact || (strong.length === 1 && best.score >= 60)) {
-    return { task: best.task };
+  const todayTied = matches.filter(
+    (match) => match.score === best.score && match.task.dueDate === today,
+  );
+  const todayWins = best.score >= 90 && todayTied.length === 1;
+  if (uniqueExact || todayWins || (strong.length === 1 && best.score >= 60)) {
+    return { task: todayWins ? todayTied[0]!.task : best.task };
   }
   const candidates = (strong.length > 0 ? strong : matches).map((match) =>
     taskView(match.task, context.timeZone),
@@ -257,7 +303,14 @@ const HANDLERS: Record<string, Handler> = {
       },
       context.now,
     );
-    return ok({ status: "added", task: taskView(task, context.timeZone) }, true);
+    return ok(
+      {
+        status: "added",
+        task: taskView(task, context.timeZone),
+        ...(remindAt ? lunchDeferral(remindAt, context.timeZone) : {}),
+      },
+      true,
+    );
   },
 
   async list_tasks(_input, context) {
@@ -276,6 +329,7 @@ const HANDLERS: Record<string, Handler> = {
       now: context.now,
     });
     if (!done) return fail("Việc này đã được đánh dấu xong từ trước.");
+    await clearCommitment(context.db, done.id);
     return ok({ status: "completed", task: { id: done.id, title: done.title } }, true);
   },
 
@@ -308,7 +362,63 @@ const HANDLERS: Record<string, Handler> = {
     if ("outcome" in found) return found.outcome;
     const task = await updateTask(context.db, found.task.id, { remindAt: at });
     if (!task) return fail("Không còn việc này.");
-    return ok({ status: "reminder_set", task: taskView(task, context.timeZone) }, true);
+    return ok(
+      {
+        status: "reminder_set",
+        task: taskView(task, context.timeZone),
+        ...lunchDeferral(at, context.timeZone),
+      },
+      true,
+    );
+  },
+
+  async pause_schedule(input, context) {
+    const reason = requiredString(input, "reason");
+    if (reason !== "sick" && reason !== "crisis") {
+      throw new RangeError('reason must be "sick" or "crisis"');
+    }
+    const today = toLocalDate(context.now, context.timeZone);
+    const pause = await startPause(
+      { db: context.db, now: context.now, timeZone: context.timeZone },
+      reason as PauseKind,
+      today,
+    );
+    const untilLocal = formatLocalDateTime(new Date(pause.until), context.timeZone);
+    return ok(
+      {
+        status: "paused",
+        reason: pause.kind,
+        until_local: untilLocal,
+        deadlines_moved: pause.moved,
+        note:
+          pause.kind === "sick"
+            ? "Hôm nay không hỏi tiến độ và không nhắc quá hạn. Hạn đã dời sang ngày mai. Nói điều đó."
+            : "24 giờ tới không hỏi tiến độ và không nhắc quá hạn. Không dời hạn. Trả lời ân cần, không giao việc.",
+      },
+      pause.moved > 0,
+    );
+  },
+
+  async commit_task(input, context) {
+    const { at, label } = finishBy(requiredString(input, "finish_by"), context);
+    const found = await resolveTask(context, requiredString(input, "task"));
+    if ("outcome" in found) return found.outcome;
+    await saveCommitment(
+      context.db,
+      {
+        taskId: found.task.id,
+        title: found.task.title,
+        finishAt: at.toISOString(),
+        finishLabel: label,
+      },
+      context.now,
+    );
+    return ok({
+      status: "committed",
+      task: { id: found.task.id, title: found.task.title },
+      finish_by_local: label,
+      note: "Câu hỏi tiến độ kế tiếp sẽ hỏi đúng việc này. Nói lại việc và giờ xong.",
+    });
   },
 
   async search_archive(input, context) {

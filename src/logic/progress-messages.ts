@@ -19,8 +19,23 @@ function hash(text: string): number {
   return value >>> 0;
 }
 
-/** Progress question for one slot. Same slot and date always pick the same line. */
-export function renderProgressCheck(slot: string, localDate: string): string {
+export interface CommittedTask {
+  id: number;
+  title: string;
+  /** Local time she agreed to finish, already formatted. */
+  finishLabel: string;
+}
+
+/** Progress question for one slot. A commitment replaces the generic line. */
+export function renderProgressCheck(
+  slot: string,
+  localDate: string,
+  commitment?: CommittedTask | null,
+): string {
+  if (commitment) {
+    const title = truncate(oneLine(commitment.title), 150);
+    return `${slot}. Việc #${commitment.id} ${title}, chốt xong lúc ${commitment.finishLabel}. Đã xong chưa, tới đâu rồi?`;
+  }
   const line = PROGRESS_VARIANTS[hash(`${slot}:${localDate}`) % PROGRESS_VARIANTS.length]!;
   return `${slot}. ${line}`;
 }

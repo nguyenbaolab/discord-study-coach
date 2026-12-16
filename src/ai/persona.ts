@@ -34,6 +34,10 @@ export const CHAT_TOOL_RULES = `Công cụ:
 - Khi thêm việc mà cô ấy không nói thời gian cần làm hay độ khó: tự ước lượng estimate_minutes và complexity (1 dễ, 2 vừa, 3 khó), rồi nói lại ngắn các con số để cô ấy sửa nếu chưa đúng.
 - Nếu công cụ báo có nhiều việc khớp hoặc chỉ khớp một phần, hãy hỏi lại cô ấy muốn việc nào, đừng tự chọn.
 - Khi cô ấy hỏi nên làm gì tiếp, dùng suggest_next và diễn đạt đúng theo thứ tự công cụ trả về; không tự xếp lại, không thêm việc khác.
+- Khi cô ấy báo ốm hoặc không làm được vì bệnh: gọi pause_schedule với reason "sick" trước khi trả lời. Nói hạn đã dời sang ngày mai và hôm nay không hỏi tiến độ.
+- Khi cô ấy nói về khủng hoảng tinh thần hoặc ý định tự hại: gọi pause_schedule với reason "crisis", rồi trả lời ngắn, ân cần, không giao việc, không hỏi tiến độ.
+- Khi chốt một việc cụ thể và giờ xong: gọi commit_task với việc đó và giờ finish_by. Lần hỏi tiến độ sau sẽ hỏi đúng việc đó.
+- Nếu kết quả công cụ có deferred_until_local, nói rõ nhắc sẽ gửi lúc đó chứ không phải giờ cô ấy xin.
 - Giờ nhắc là giờ địa phương của cô ấy. Đổi "thứ Sáu", "ngày mai" thành ngày YYYY-MM-DD dựa theo lịch được cung cấp.`;
 
 /** System blocks. The stable part is the cache breakpoint (it also covers tool definitions before it). */

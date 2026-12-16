@@ -16,7 +16,7 @@ Lịch (giờ `Europe/Helsinki`, tính cả giờ mùa hè):
 | Lúc | Việc |
 | --- | --- |
 | Mỗi ngày 09:00 | Chốt việc (kể cả cuối tuần): tạo việc chính nếu chưa có, nhắc việc đến hạn hôm đó. Mẫu câu, không gọi AI |
-| Mỗi ngày 12:00 | Hỏi tiến độ. Gửi đúng 12:00 (cửa sổ 4 phút). Mẫu câu, không gọi AI |
+| Mỗi ngày 12:00 | Hỏi tiến độ. Cửa sổ 14 phút (thử lại nếu gửi lỗi hoặc cron trễ vài phút, không gửi sau 12:14). Mẫu câu, không gọi AI |
 | 12:00–14:00 | Không tự nhắn thêm. Giờ nhắc rơi vào khoảng này gửi lúc 14:00. Cô ấy nhắn thì bot vẫn trả lời |
 | Mỗi ngày 15:00 và 18:00 | Hỏi tiến độ. Mẫu câu, không gọi AI |
 | Mỗi ngày 21:00 | Hỏi tiến độ, streak, nhắc việc đến hạn ngày mai, nhắc việc quá hạn một lần. Gộp check-in tối |
@@ -224,7 +224,7 @@ Vậy một bot này nằm trong mức có sẵn của Workers Paid (phí gói t
 
 ## Giới hạn đã biết
 
-- Cron trễ hoặc hỏng quá 60 phút so với giờ hẹn thì bỏ lượt đó, không gửi bù. Riêng câu 12:00 chỉ gửi trong 4 phút đầu; lỡ mốc thì không gửi trong giờ nghỉ trưa, lần hỏi sau là 15:00. Giờ nhắc riêng vẫn gửi khi cron chạy lại, trừ khoảng 12:00–14:00 thì chờ 14:00.
+- Cron trễ hoặc hỏng quá 60 phút so với giờ hẹn thì bỏ lượt đó, không gửi bù. Riêng câu 12:00 gửi trong 14 phút đầu (12:00, 12:05, 12:10); lỡ quá thì không gửi trong phần còn lại của giờ nghỉ trưa, lần hỏi sau là 15:00. Giờ nhắc riêng vẫn gửi khi cron chạy lại, trừ khoảng 12:00–14:00 thì chờ 14:00.
 - Nếu Claude lỗi suốt cửa sổ 21:30–22:30 Chủ nhật thì tuần đó không có tóm tắt hay câu hỏi, bản trạng thái giữ nguyên (dữ liệu không mất, tuần sau lưu trữ bù). Chốt việc và hỏi tiến độ không gọi Claude.
 - Chỉ **tin đầu tiên** của người được coach trong `#tóm-tắt-tuần` sau câu hỏi được tính là câu trả lời; hãy gộp mọi ý vào một tin. Tin của người còn lại không được tính.
 - Tin được lưu trước khi xử lý: nếu xử lý lỗi giữa chừng, bot không tự trả lời lại tin đó.

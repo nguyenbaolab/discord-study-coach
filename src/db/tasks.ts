@@ -1,7 +1,7 @@
-import { foldVietnamese, words } from "./text";
+import { foldVietnamese, withoutDonePrefix, words } from "./text";
 import { assertLimit, assertLocalDate, requireRow, toUtcIso } from "./values";
 
-export type TaskStatus = "open" | "done";
+export type TaskStatus = "open" | "done" | "expired";
 /** 1 = dễ, 3 = khó. */
 export type TaskComplexity = 1 | 2 | 3;
 export type TaskReminderKind = "dueEve" | "dueMorning" | "overdue";
@@ -227,6 +227,15 @@ export async function setTaskEffort(
   });
 }
 
+/** Close an open task without a done date, so it does not count as finished work. */
+export async function expireTask(db: D1Database, id: number): Promise<boolean> {
+  const row = await db
+    .prepare(`UPDATE tasks SET status = 'expired' WHERE id = ? AND status = 'open' RETURNING id`)
+    .bind(id)
+    .first();
+  return row !== null;
+}
+
 /** Đánh dấu xong. Trả null nếu không có id hoặc việc đã xong từ trước. */
 export async function completeTask(
   db: D1Database,
@@ -241,6 +250,15 @@ export async function completeTask(
     .bind((input.now ?? new Date()).toISOString(), assertLocalDate(input.doneDate), id)
     .first<TaskRow>();
   return row ? toTask(row) : null;
+}
+
+/** Every task due on a local date, any status. */
+export async function listTasksDueOn(db: D1Database, dueDate: string): Promise<Task[]> {
+  const { results } = await db
+    .prepare(`SELECT * FROM tasks WHERE due_date = ? ORDER BY id`)
+    .bind(assertLocalDate(dueDate))
+    .all<TaskRow>();
+  return results.map(toTask);
 }
 
 /**
@@ -355,10 +373,10 @@ function scoreTitle(query: string, title: string): number {
 export async function findTasks(
   db: D1Database,
   query: string | number,
-  options: { includeDone?: boolean; limit?: number } = {},
+  options: { includeDone?: boolean; limit?: number; preferDueDate?: string } = {},
 ): Promise<TaskMatch[]> {
   const limit = assertLimit(options.limit ?? 5);
-  const text = String(query).trim().normalize("NFC").toLowerCase();
+  const text = withoutDonePrefix(String(query).trim()).normalize("NFC").toLowerCase();
   if (text === "") return [];
 
   const idMatch = /^#?(\d+)$/.exec(text);
@@ -380,9 +398,16 @@ export async function findTasks(
   }
 
   // sort ổn định: cùng điểm thì giữ thứ tự việc chưa xong theo hạn rồi mới tới việc đã xong.
+  const prefer = options.preferDueDate;
   return candidates
     .map((task) => ({ task, score: scoreTitle(text, task.title.normalize("NFC").toLowerCase()) }))
     .filter((match) => match.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (prefer === undefined || a.task.dueDate === b.task.dueDate) return 0;
+      if (a.task.dueDate === prefer) return -1;
+      if (b.task.dueDate === prefer) return 1;
+      return 0;
+    })
     .slice(0, limit);
 }

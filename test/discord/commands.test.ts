@@ -59,6 +59,11 @@ describe("/task add", () => {
     expect(reply.content).toContain("hạn T6 04/12 · 2 giờ · khó · ⏰ 15:00 T6 04/12");
   });
 
+  it("says when a reminder inside 12:00–14:00 will be sent at 14:00", async () => {
+    const reply = await run(taskCommand("add", { title: "Gọi", remind: "13:00" }));
+    expect(reply.content).toContain("Nhắc sẽ gửi lúc 14:00");
+  });
+
   it("without a due date reminds at the next occurrence of the time", async () => {
     await run(taskCommand("add", { title: "chiều nay", remind: "15:00" }));
     await run(taskCommand("add", { title: "sáng mai", remind: "08:00" }));
@@ -141,6 +146,16 @@ describe("/task done", () => {
     await run(taskCommand("done", { task: "doc sach" }));
     expect((await getTask(env.DB, task.id))?.status).toBe("done");
     expect(await listOpenTasks(env.DB)).toHaveLength(1);
+  });
+
+  it("completes today's copy when older days share the title", async () => {
+    const older = await createTask(env.DB, { title: "Vẽ", dueDate: "2026-11-30" });
+    const today = await createTask(env.DB, { title: "Vẽ", dueDate: "2026-12-01" });
+    await createTask(env.DB, { title: "Vẽ", dueDate: "2026-11-28" });
+    const reply = await run(taskCommand("done", { task: "vẽ" }));
+    expect(reply.content).toContain(`#${today.id}`);
+    expect((await getTask(env.DB, today.id))?.status).toBe("done");
+    expect((await getTask(env.DB, older.id))?.status).toBe("open");
   });
 
   it("asks instead of guessing when ambiguous or weak", async () => {

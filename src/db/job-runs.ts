@@ -17,6 +17,14 @@ export async function claimJob(
   return row !== null;
 }
 
+export async function getJobRanAt(db: D1Database, jobKey: string): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT ran_at FROM job_runs WHERE job_key = ?")
+    .bind(jobKey)
+    .first<{ ran_at: string }>();
+  return row?.ran_at ?? null;
+}
+
 /** Trả lại quyền khi job đã claim nhưng gửi thất bại, để lần cron sau thử lại. */
 export async function releaseJob(db: D1Database, jobKey: string): Promise<void> {
   await db.prepare("DELETE FROM job_runs WHERE job_key = ?").bind(jobKey).run();

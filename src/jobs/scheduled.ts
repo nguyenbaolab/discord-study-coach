@@ -4,6 +4,7 @@ import type { Env } from "../env";
 import { dueJobs, isLunchQuiet, type DueJob } from "../logic/schedule";
 import { refreshBoardIfStale, updateBoardSafely } from "./board";
 import { sendCheckin } from "./checkin";
+import { getActivePause } from "./pause";
 import { sendCustomReminders } from "./reminders";
 import { createRuntime, errorText, type AppDeps, type Runtime } from "./runtime";
 import { ensureStandingTasks } from "./standing";
@@ -31,7 +32,16 @@ async function runDueJob(runtime: Runtime, job: DueJob): Promise<void> {
   if (!(await claimJob(DB, job.key, runtime.now))) return;
   const weekly = job.kind === "weekly-summary";
   try {
-    if (!weekly) await ensureStandingTasks(runtime, job.localDate);
+    if (!weekly) {
+      const pause = await getActivePause({
+        db: DB,
+        now: runtime.now,
+        timeZone: runtime.env.TIMEZONE,
+      });
+      // Claim stays so the slot does not fire when the pause lifts inside the window.
+      if (pause) return;
+      await ensureStandingTasks(runtime, job.localDate);
+    }
     await (weekly ? runWeeklySummary(runtime, job) : sendCheckin(runtime, job));
   } catch (error) {
     await releaseJob(DB, job.key);

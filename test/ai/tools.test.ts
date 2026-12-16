@@ -131,4 +131,64 @@ describe("executeTool", () => {
   it("reports suggest_next as unavailable or failing without a ranker", async () => {
     expect((await run("suggest_next", {})).isError).toBe(true);
   });
+
+  it("says a lunch-break reminder will be sent at 14:00", async () => {
+    const task = await createTask(env.DB, { title: "Gọi lại" });
+    const reminder = await run("set_reminder", { task: "gọi lại", time: "13:00" });
+    expect(reminder.data.deferred_until_local).toBe("14:00");
+    expect(reminder.data.note).toContain("14:00");
+    expect((await getTask(env.DB, task.id))!.remindAt).toBe("2026-12-01T11:00:00.000Z");
+
+    const added = await run("add_task", {
+      title: "Uống thuốc",
+      remind_at_local: "13:30",
+      estimate_minutes: 5,
+      complexity: 1,
+    });
+    expect(added.data.deferred_until_local).toBe("14:00");
+  });
+
+  it("pauses for sickness and moves deadlines, or for a crisis without moving them", async () => {
+    const late = await createTask(env.DB, { title: "Nộp", dueDate: "2026-11-30" });
+    const today = await createTask(env.DB, { title: "Đọc", dueDate: "2026-12-01" });
+    const later = await createTask(env.DB, { title: "Viết", dueDate: "2026-12-10" });
+    const sick = await run("pause_schedule", { reason: "sick" });
+    expect(sick.data).toMatchObject({ status: "paused", reason: "sick", deadlines_moved: 2 });
+    expect(await getTask(env.DB, late.id)).toMatchObject({ dueDate: "2026-12-02" });
+    expect(await getTask(env.DB, today.id)).toMatchObject({ dueDate: "2026-12-02" });
+    expect(await getTask(env.DB, later.id)).toMatchObject({ dueDate: "2026-12-10" });
+  });
+
+  it("does not move deadlines for a crisis", async () => {
+    const task = await createTask(env.DB, { title: "Đọc", dueDate: "2026-12-01" });
+    const crisis = await run("pause_schedule", { reason: "crisis" });
+    expect(crisis.data).toMatchObject({ status: "paused", reason: "crisis", deadlines_moved: 0 });
+    expect(await getTask(env.DB, task.id)).toMatchObject({ dueDate: "2026-12-01", status: "open" });
+  });
+
+  it("commits one task and clears it when that task is completed", async () => {
+    const task = await createTask(env.DB, { title: "Vẽ phác" });
+    const committed = await run("commit_task", { task: "vẽ phác", finish_by: "16:00" });
+    expect(committed.data).toMatchObject({
+      status: "committed",
+      finish_by_local: "16:00",
+      task: { id: task.id },
+    });
+    await run("complete_task", { task: String(task.id) });
+    expect((await getTask(env.DB, task.id))?.status).toBe("done");
+  });
+
+  it("completes today's drawing when older days are still open", async () => {
+    const ids: number[] = [];
+    for (const dueDate of ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07"]) {
+      const task = await createTask(env.DB, { title: "Vẽ", dueDate });
+      ids.push(task.id);
+    }
+    const later = context();
+    later.now = new Date("2026-12-07T08:00:00.000Z");
+    const outcome = await executeTool("complete_task", { task: "xong vẽ" }, later);
+    expect(JSON.parse(outcome.content).status).toBe("completed");
+    expect(JSON.parse(outcome.content).task.id).toBe(ids[6]);
+    expect((await getTask(env.DB, ids[0]!))?.status).toBe("open");
+  });
 });

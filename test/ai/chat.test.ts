@@ -53,6 +53,8 @@ describe("runChat", () => {
       "list_tasks",
       "complete_task",
       "update_task",
+      "pause_schedule",
+      "commit_task",
       "set_reminder",
       "search_archive",
     ]);

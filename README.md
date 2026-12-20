@@ -30,7 +30,31 @@ Việc chính mỗi ngày: Vẽ, Học tiếng Phần. Từ 2027-01-06 thêm Bà
 
 Tin chốt việc, câu hỏi tiến độ và tin nhắc hạn dùng mẫu câu có sẵn, không gọi AI. AI chỉ được gọi cho chat, viết lại bản trạng thái và tóm tắt tuần (`claude-haiku-5-5`; riêng tóm tắt Chủ nhật dùng `claude-sonnet-5-5`).
 
-Slash command (không gọi AI, vẫn chạy khi gateway rớt): `/task add`, `/task done`, `/task list`, `/task next`, `/streak`.
+Slash command (không gọi AI, vẫn chạy khi gateway rớt): `/task add`, `/task done`, `/task list`, `/task next`, `/streak`, `/reset`.
+
+### Reset
+
+When she wants to start over, the bot sets aside **every open task** and treats her as having none. Nothing is deleted.
+
+- **`/reset`** resets at once, with no question.
+- **Plain messages** from the coachee (Vietnamese or English, with or without diacritics): "reset", "bắt đầu lại", "làm lại từ đầu", "start over" and similar reset at once. A doubtful message ("làm lại", "reset bài tập", "xoá hết") makes the bot ask once, "Xoá sổ N việc đang mở và làm lại từ đầu?". Her next message in that channel decides: "ừ", "có", "ok", "yes" resets; "không", "thôi", "no" keeps everything; anything else drops the question and is answered as a normal message. The question lapses after 10 minutes. If nothing is open, a doubtful message is left to the normal chat.
+- **Reply**: a fixed Vietnamese line, no AI call: "Đã xoá sổ N việc cũ. Hôm nay có việc gì?" While a sick or crisis pause is active the question is replaced by "Có việc mới thì báo."
+
+What changes:
+
+| | After a reset |
+| --- | --- |
+| Open tasks | Status `reset`, with `reset_at`. Title, deadline and notes stay in D1 |
+| Done tasks, streak, check-ins, weekly summaries, archive | Unchanged. Tasks already closed as expired stay expired and still show in the weekly "not done" list |
+| Reminders | A reset task's own reminder time, deadline reminders and overdue nudges are never sent |
+| Progress questions, day lock, board, `/task list`, `/task next`, AI suggestions | Read open tasks only, so reset tasks are gone |
+| Committed task | Forgotten, so the next progress question is the generic one |
+| "Yesterday not done" question | Dropped if still waiting |
+| Daily tasks (Vẽ, Học tiếng Phần, Bài trên trường công from 2027-01-06) | Not created again for the rest of that local day, even if she resets before the 09:00 lock. Created as usual the next morning |
+| Pause (sick or crisis) | Left running. A reminder held by the pause is cancelled with its task |
+| AI context | Gets a note, for 14 days, that older tasks and plans no longer apply |
+
+A reset task cannot be completed or edited from chat or `/task done`.
 
 ## Cài đặt (người dùng tự làm)
 
@@ -122,7 +146,7 @@ npx wrangler secret put ANTHROPIC_API_KEY
 
 ### 7. Deploy
 
-Nếu database đã chạy từ trước, áp migration `0002` **trước** khi deploy. Chưa áp thì việc hàng ngày cũ làm các lượt check-in lỗi.
+Nếu database đã chạy từ trước, áp migration `0002` và `0003` **trước** khi deploy. Chưa áp `0002` thì việc hàng ngày cũ làm các lượt check-in lỗi. Chưa áp `0003` thì `/reset` và lệnh reset bằng lời nhắn báo lỗi (chưa có cột `reset_at`), phần còn lại vẫn chạy.
 
 ```sh
 npx wrangler d1 migrations apply discord-study-coach --remote
@@ -137,7 +161,7 @@ Developer Portal → **General Information** → **Interactions Endpoint URL** =
 
 ### 9. Đăng ký slash command
 
-Chạy một lần (và mỗi khi đổi định nghĩa lệnh). Script đọc 3 biến môi trường, không đọc file `.env`.
+Chạy một lần (và mỗi khi đổi định nghĩa lệnh). **Bản có `/reset` cần chạy lại `npm run register-commands`**, nếu không Discord chưa có lệnh `/reset`. Script đọc 3 biến môi trường, không đọc file `.env`.
 
 PowerShell (dùng `Read-Host` để token không nằm trong lịch sử lệnh):
 

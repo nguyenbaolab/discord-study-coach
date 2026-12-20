@@ -57,3 +57,8 @@ export async function clearCommitment(db: D1Database, taskId: number): Promise<v
     await deleteSetting(db, KEY);
   }
 }
+
+/** Forget the commitment whatever task it names, e.g. after a reset. */
+export async function dropCommitment(db: D1Database): Promise<void> {
+  await deleteSetting(db, KEY);
+}

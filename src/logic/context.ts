@@ -28,9 +28,15 @@ export interface ContextInput {
   messages: readonly StoredMessage[];
   /** Để ghi nhãn người được coach và người khác. */
   coacheeUserId?: string;
+  /** Lần reset gần nhất. Trong 14 ngày thì ghi chú cho model biết việc cũ không còn hiệu lực. */
+  lastReset?: { at: string; count: number } | null;
   /** Độ dài tối đa của kết quả (ký tự). */
   budgetChars?: number;
   timeZone?: string;
+}
+
+function addDaysIso(at: Date, days: number): string {
+  return new Date(at.getTime() + days * 24 * 60 * 60_000).toISOString();
 }
 
 const CHECKIN_LABELS: Record<CheckinKind, string> = {
@@ -184,6 +190,24 @@ export function buildContext(input: ContextInput): string {
   };
 
   const sections = [stateSection, taskSection, checkinSection, messageSection];
+  const reset = input.lastReset;
+  const resetIsRecent =
+    reset !== null &&
+    reset !== undefined &&
+    reset.at <= input.now.toISOString() &&
+    reset.at >= addDaysIso(input.now, -CONTEXT_CHECKIN_DAYS);
+  if (reset && resetIsRecent) {
+    const at = toLocalDateTime(new Date(reset.at), timeZone);
+    sections.splice(1, 0, {
+      title: "## Đã reset",
+      lines: [
+        `- ${at.date} ${clock(at.hour, at.minute)}: cô ấy reset, ${reset.count} việc cũ bị xoá sổ.`,
+        '- Việc, hạn và kế hoạch cũ trong trạng thái, check-in và tin nhắn trước mốc này không còn hiệu lực. Không nhắc lại, không gợi ý chúng. Chỉ làm theo mục "Việc chưa xong".',
+      ],
+      keep: "first",
+      weight: 10,
+    });
+  }
   const separators = 2 * sections.length;
   const limits = allocate(sections, Math.max(0, budget - header.length - separators));
   const text = [header, ...sections.map((s) => fitSection(s, limits.get(s) ?? 0))]

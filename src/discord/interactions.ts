@@ -11,6 +11,7 @@ import {
   type TaskComplexity,
 } from "../db";
 import type { Env } from "../env";
+import { performReset } from "../jobs/reset";
 import { isLunchQuiet } from "../logic/schedule";
 import { computeStreak } from "../logic/streak";
 import { toLocalDate } from "../time";
@@ -199,6 +200,9 @@ async function doneTask(context: Context, options: OptionValue[]): Promise<Respo
   const idMatch = /^#?(\d+)$/.exec(query);
   if (idMatch) {
     const task = await getTask(env.DB, Number(idMatch[1]));
+    if (task?.status === "reset") {
+      return whisper(`Việc \`#${task.id}\` ${task.title} đã bị xoá sổ khi reset.`);
+    }
     if (task) return task.status === "done" ? alreadyDone(task) : finishTask(context, task);
   }
 
@@ -272,9 +276,22 @@ async function showStreak({ env, now, today }: Context): Promise<Response> {
   return reply(`Chuỗi: ${current} ngày. ${tail}`);
 }
 
+/** Slash command: reset at once, no confirmation. */
+async function resetTasks(context: Context): Promise<Response> {
+  const { env, now } = context;
+  const { count, reply: text } = await performReset({
+    db: env.DB,
+    now,
+    timeZone: env.TIMEZONE,
+  });
+  if (count > 0) notifyTasksChanged(context);
+  return reply(text);
+}
+
 async function runCommand(context: Context, interaction: Interaction): Promise<Response> {
   const { name, options } = interaction.data ?? {};
   if (name === "streak") return showStreak(context);
+  if (name === "reset") return resetTasks(context);
   if (name === "task") {
     const sub = options?.[0];
     const subOptions = sub?.options ?? [];

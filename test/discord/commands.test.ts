@@ -325,7 +325,7 @@ describe("/streak", () => {
 
 describe("command definitions", () => {
   it("declares the commands the handler serves, required options first", () => {
-    expect(COMMANDS.map((command) => command.name)).toEqual(["task", "streak"]);
+    expect(COMMANDS.map((command) => command.name)).toEqual(["task", "streak", "reset"]);
     const subs = COMMANDS[0]!.options!;
     expect(subs.map((sub) => sub.name)).toEqual(["add", "done", "list", "next"]);
     for (const sub of subs) {

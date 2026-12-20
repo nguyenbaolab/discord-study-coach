@@ -1,7 +1,8 @@
 import { foldVietnamese, withoutDonePrefix, words } from "./text";
 import { assertLimit, assertLocalDate, requireRow, toUtcIso } from "./values";
 
-export type TaskStatus = "open" | "done" | "expired";
+/** `reset`: open work she wiped with a reset. Kept for history, never shown or counted. */
+export type TaskStatus = "open" | "done" | "expired" | "reset";
 /** 1 = dễ, 3 = khó. */
 export type TaskComplexity = 1 | 2 | 3;
 export type TaskReminderKind = "dueEve" | "dueMorning" | "overdue";
@@ -25,6 +26,8 @@ export interface Task {
   dueEveReminded: boolean;
   dueMorningReminded: boolean;
   overdueNudged: boolean;
+  /** UTC ISO moment of the reset; set only when status is "reset". */
+  resetAt: string | null;
 }
 
 export interface TaskEffort {
@@ -65,6 +68,7 @@ interface TaskRow {
   due_eve_reminded: number;
   due_morning_reminded: number;
   overdue_nudged: number;
+  reset_at: string | null;
 }
 
 const REMINDER_COLUMNS: Record<TaskReminderKind, string> = {
@@ -93,6 +97,7 @@ function toTask(row: TaskRow): Task {
     dueEveReminded: row.due_eve_reminded === 1,
     dueMorningReminded: row.due_morning_reminded === 1,
     overdueNudged: row.overdue_nudged === 1,
+    resetAt: row.reset_at,
   };
 }
 
@@ -219,6 +224,21 @@ export async function expireTask(db: D1Database, id: number): Promise<boolean> {
     .bind(id)
     .first();
   return row !== null;
+}
+
+/**
+ * Set every open task aside: status becomes "reset" with the reset time. Nothing is deleted.
+ * Done and expired rows are untouched. Any reminder on a reset row stops being sent,
+ * because reminders only read open rows. Returns the rows that were reset, oldest id first.
+ */
+export async function resetOpenTasks(db: D1Database, now: Date = new Date()): Promise<Task[]> {
+  const { results } = await db
+    .prepare(
+      `UPDATE tasks SET status = 'reset', reset_at = ? WHERE status = 'open' RETURNING *`,
+    )
+    .bind(now.toISOString())
+    .all<TaskRow>();
+  return results.map(toTask).sort((a, b) => a.id - b.id);
 }
 
 /** Đánh dấu xong. Trả null nếu không có id hoặc việc đã xong từ trước. */
@@ -383,7 +403,7 @@ export async function findTasks(
   const idMatch = /^#?(\d+)$/.exec(text);
   if (idMatch) {
     const task = await getTask(db, Number(idMatch[1]));
-    if (task && (options.includeDone || task.status !== "done")) {
+    if (task && task.status !== "reset" && (options.includeDone || task.status !== "done")) {
       return [{ task, score: 100 }];
     }
     // "#12" chỉ có nghĩa là id; số trần thì thử tiếp như tiêu đề.

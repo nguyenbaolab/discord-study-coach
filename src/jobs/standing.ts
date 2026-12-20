@@ -178,6 +178,20 @@ export async function clearMissedStanding(db: D1Database, localDate: string): Pr
   await deleteSetting(db, missedKey(localDate));
 }
 
+/**
+ * After a reset: mark today's standing tasks as made, so a later cron tick does not
+ * put them back the same day. Tomorrow has its own keys and gets its rows as usual.
+ */
+export async function suppressStandingToday(
+  db: D1Database,
+  localDate: string,
+  now: Date,
+): Promise<void> {
+  for (const spec of standingTasksFor(localDate)) {
+    await markMade(db, localDate, spec.slug, now);
+  }
+}
+
 /** After deadlines move, keep a single open row of each standing title on that date. */
 export async function dedupeStandingOn(db: D1Database, localDate: string): Promise<void> {
   const open = await listOpenTasks(db);

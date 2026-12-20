@@ -18,6 +18,7 @@ export function makeTask(id: number, fields: Partial<Task> = {}): Task {
     dueEveReminded: false,
     dueMorningReminded: false,
     overdueNudged: false,
+    resetAt: null,
     ...fields,
   };
 }

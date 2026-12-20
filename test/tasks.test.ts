@@ -10,6 +10,8 @@ import {
   listTasksDoneBetween,
   markCustomReminderSent,
   markTaskReminded,
+  resetOpenTasks,
+  expireTask,
   setTaskEffort,
   updateTask,
 } from "../src/db";
@@ -36,6 +38,7 @@ describe("createTask / getTask", () => {
       dueEveReminded: false,
       dueMorningReminded: false,
       overdueNudged: false,
+      resetAt: null,
     });
     expect(await getTask(db(), task.id)).toEqual(task);
     expect(await getTask(db(), 999)).toBeNull();
@@ -112,6 +115,7 @@ describe("updateTask / setTaskEffort", () => {
       dueEveReminded: false,
       dueMorningReminded: false,
       overdueNudged: false,
+      resetAt: null,
     });
   });
 
@@ -205,6 +209,7 @@ describe("reminders", () => {
       dueEveReminded: false,
       dueMorningReminded: true,
       overdueNudged: false,
+      resetAt: null,
     });
   });
 });
@@ -261,5 +266,46 @@ describe("findTasks", () => {
     expect(await findTasks(db(), "bài tập", { limit: 1 })).toHaveLength(1);
     expect(await findTasks(db(), done.id)).toEqual([]);
     expect(await findTasks(db(), done.id, { includeDone: true })).toHaveLength(1);
+  });
+});
+
+describe("resetOpenTasks", () => {
+  it("sets only open tasks aside, keeps every field, and is safe to repeat", async () => {
+    const open = await createTask(db(), {
+      title: "Nộp bài",
+      dueDate: "2026-12-05",
+      estimateMinutes: 30,
+      remindAt: "2026-12-04T10:00:00.000Z",
+    });
+    const done = await createTask(db(), { title: "Xong" });
+    await completeTask(db(), done.id, { doneDate: "2026-12-01", now: NOW });
+    const expired = await createTask(db(), { title: "Hết hạn" });
+    await expireTask(db(), expired.id);
+
+    const reset = await resetOpenTasks(db(), NOW);
+
+    expect(reset).toMatchObject([{ id: open.id, status: "reset", resetAt: NOW.toISOString() }]);
+    expect(await getTask(db(), open.id)).toMatchObject({
+      title: "Nộp bài",
+      dueDate: "2026-12-05",
+      estimateMinutes: 30,
+      remindAt: "2026-12-04T10:00:00.000Z",
+      remindSentAt: null,
+      status: "reset",
+    });
+    expect(await getTask(db(), done.id)).toMatchObject({ status: "done", resetAt: null });
+    expect(await getTask(db(), expired.id)).toMatchObject({ status: "expired", resetAt: null });
+    expect(await listOpenTasks(db())).toEqual([]);
+    expect(await listDueCustomReminders(db(), new Date("2026-12-10T00:00:00.000Z"))).toEqual([]);
+    expect(await resetOpenTasks(db(), new Date("2026-12-02T00:00:00.000Z"))).toEqual([]);
+    expect((await getTask(db(), open.id))!.resetAt).toBe(NOW.toISOString());
+  });
+
+  it("cannot be completed or found by id afterwards", async () => {
+    const task = await createTask(db(), { title: "Việc cũ" });
+    await resetOpenTasks(db(), NOW);
+    expect(await completeTask(db(), task.id, { doneDate: "2026-12-01" })).toBeNull();
+    expect(await findTasks(db(), task.id, { includeDone: true })).toEqual([]);
+    expect(await findTasks(db(), `#${task.id}`)).toEqual([]);
   });
 });

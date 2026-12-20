@@ -92,4 +92,9 @@ export const COMMANDS: CommandDefinition[] = [
     ],
   },
   { type: 1, name: "streak", description: "Xem chuỗi ngày học liên tiếp" },
+  {
+    type: 1,
+    name: "reset",
+    description: "Xoá sổ mọi việc đang mở và làm lại từ đầu (việc đã xong giữ nguyên)",
+  },
 ];

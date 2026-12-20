@@ -3,11 +3,13 @@ import { runChat } from "../ai/chat";
 import { addCheckin, type CheckinKind } from "../db/checkins";
 import { saveMessage } from "../db/messages";
 import type { Env } from "../env";
+import { RESET_FAILED } from "../logic/reset";
 import { localDateOf, toLocalDateTime } from "../logic/time";
 import { updateBoardSafely } from "../jobs/board";
 import { loadContext } from "../jobs/context";
 import { parseDiscordTime, sendAndRecord } from "../jobs/outbox";
 import { suggestRanker } from "../jobs/ranking";
+import { handleResetMessage, type ResetReply } from "../jobs/reset";
 import { createRuntime, errorText, type AppDeps, type Runtime } from "../jobs/runtime";
 import { acceptWeeklyAnswer, finalizeWeek } from "../jobs/weekly";
 
@@ -99,6 +101,30 @@ export async function handleGatewayMessage(
       },
       sentAt,
     );
+  }
+
+  // A reset is a command, not a chat: fixed reply, no model call.
+  if (isCoachee) {
+    let reset: ResetReply | null;
+    try {
+      reset = await handleResetMessage(
+        { db: env.DB, now: runtime.now, timeZone: env.TIMEZONE },
+        { channelId: msg.channel_id, text },
+      );
+    } catch (error) {
+      console.error("[reset] lỗi:", errorText(error));
+      // Reset is idempotent, so she can just send it again. Refresh the board in case
+      // the tasks were already set aside.
+      reset = { reply: RESET_FAILED, tasksChanged: true };
+    }
+    if (reset) {
+      try {
+        await sendAndRecord(runtime, msg.channel_id, reset.reply);
+      } finally {
+        if (reset.tasksChanged) await updateBoardSafely(runtime);
+      }
+      return;
+    }
   }
 
   const { reply, tasksChanged } = await runChat({

@@ -30,3 +30,16 @@ Hai mục dưới đây được ưu tiên khi khác với phần trên.
 - Bot chốt việc chính lúc 09:00 bằng mẫu câu, không gọi AI. Khi được hỏi "làm gì tiếp?", Haiku diễn đạt đúng thứ tự hàm xếp hạng.
 - Có `/task next` (không AI).
 - Khi thêm việc bằng chat, Haiku tự ước lượng 2 trường nếu cô ấy không nói, và cô ấy sửa được; `/task add` có 2 tham số tuỳ chọn.
+
+# Reset (decision 2026-12-20)
+
+Takes precedence over the sections above where they differ.
+
+- **Meaning**: she asks to start over. Every open task is set aside and she is treated as having none open. Nothing is deleted: the task row gets `status = 'reset'` and `reset_at` (migration `0003`). Done tasks, streak, check-ins, the weekly summaries, the archive and tasks already closed as `expired` are untouched.
+- **Two paths**: `/reset` resets at once. A plain message from the coachee is classified by a pure function (`src/logic/reset.ts`), before the model is called: a clear command ("reset", "bắt đầu lại", "làm lại từ đầu", "start over", with or without diacritics, plus filler words) resets at once; a doubtful one ("làm lại", "reset bài tập", "xoá hết") asks once if anything is open. The pending question lives in `settings` (`reset_pending`: channel and expiry, 10 minutes). Her next message in that channel settles it: a yes resets, a no keeps everything, anything else drops the question and goes to the normal chat. A negation ("không reset", "don't want to start over") or a long message is never a reset. Messages from the owner never reset.
+- **Reply**: a fixed template, no model call. "Đã xoá sổ N việc cũ. Hôm nay có việc gì?" (nothing open: "Không có việc nào đang mở. ..."). While a sick or crisis pause is active the question becomes "Có việc mới thì báo." so the bot does not push for work.
+- **Why nothing else needed changing**: reminders, progress questions, the day lock, the board, the weekly summary, `/task list`, `/task next`, suggestions and the AI context all read `status = 'open'`, so reset rows drop out by themselves. Lookup by id (`findTasks`, `/task done #id`) refuses a reset row. A reminder time attached to a reset task is never sent; the row keeps its `remind_at` as history.
+- **Also forgotten at reset**: the committed task (`progress_commitment`) and a waiting "yesterday not done" question for today.
+- **Daily tasks**: reset marks today's standing tasks as made (`standing-made:<date>:<slug>`), so cron does not recreate them that local day, even if she resets before the first 09:00 run. The next local date has its own keys and gets its rows as usual. Rows she adds by hand after the reset stay.
+- **Pause**: untouched. A reminder held by the pause is cancelled together with its task.
+- **AI context**: for 14 days after a reset the context carries a short note that older tasks and plans in the state document, check-ins and messages no longer apply (`last_reset` setting).

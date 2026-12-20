@@ -3,6 +3,8 @@
 //   DISCORD_APPLICATION_ID, GUILD_ID, DISCORD_BOT_TOKEN
 //   node scripts/register-commands.ts        (Node >= 22.18, hoặc: npx tsx scripts/register-commands.ts)
 // Script không đọc file .env và không in token.
+// Registers every command in COMMANDS (src/discord/commands.ts), /reset included, so run it
+// again after updating to a version that adds a command.
 import { COMMANDS } from "../src/discord/commands.ts";
 
 // tsconfig của Worker không có kiểu Node, nên khai báo phần cần dùng.

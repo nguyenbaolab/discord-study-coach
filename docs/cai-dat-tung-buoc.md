@@ -92,7 +92,7 @@ npx wrangler secret list
 
 ## 6. Deploy và đặt Interactions Endpoint URL
 
-Nếu database đã chạy từ trước, áp migration `0002` **trước** khi deploy. Chưa áp thì việc hàng ngày cũ làm các lượt check-in lỗi.
+Nếu database đã chạy từ trước, áp migration `0002` và `0003` **trước** khi deploy. Chưa áp `0002` thì lượt check-in lỗi; chưa áp `0003` thì `/reset` lỗi.
 
 ```powershell
 npx wrangler d1 migrations apply discord-study-coach --remote
@@ -126,7 +126,7 @@ npm run register-commands
 Remove-Item Env:DISCORD_BOT_TOKEN
 ```
 
-Thành công sẽ in `Đã đăng ký: ...`.
+Thành công sẽ in `Đã đăng ký: ...`. Bản có `/reset` bắt buộc chạy lại bước này, nếu không Discord chưa có lệnh `/reset`.
 
 > Lưu ý: nếu bạn **Reset Token** ở Discord, token cũ trong Worker hết hiệu lực. Phải chạy lại `npx wrangler secret put DISCORD_BOT_TOKEN` với token mới.
 

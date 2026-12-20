@@ -114,8 +114,14 @@ async function ensureToday(
     if (today[0]) await expireExtras(env.DB, today[0], today.slice(1));
     return;
   }
+  // A reset row does not count: a reset blocks recreation only on the day it happened, through
+  // the made marker. A row moved to a later day (sick pause, edited deadline) and then reset
+  // must not stop that later day from getting its own row.
   const alreadyToday = (await listTasksDueOn(env.DB, localDate)).some(
-    (task) => task.status !== "expired" && sameStandingTitle(task.title, spec.title),
+    (task) =>
+      task.status !== "expired" &&
+      task.status !== "reset" &&
+      sameStandingTitle(task.title, spec.title),
   );
   if (today.length > 0 || alreadyToday) {
     await expireExtras(env.DB, today[0] ?? null, today.slice(1));

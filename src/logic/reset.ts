@@ -41,7 +41,7 @@ const SOFT_CUES: readonly (readonly string[])[] = [
 // Words that may sit around a cue without changing what it asks for.
 const FILLER = new Set([
   // Vietnamese
-  "hay", "ok", "oke", "okay", "thoi", "gio", "bay", "nay", "minh", "toi", "em", "tao", "muon",
+  "hay", "ok", "oke", "okay", "gio", "bay", "nay", "minh", "toi", "em", "tao", "muon",
   "can", "phai", "cho", "xin", "giup", "di", "nhe", "nha", "a", "ah", "oi", "luon", "ngay",
   "vay", "thi", "la", "nhi", "nua", "het", "tat", "ca", "moi", "thu", "tu", "dau", "chac",
   "viec", "cac", "cu", "danh", "sach", "bang", "lai", "va", "roi", "u", "um", "uh",
@@ -51,10 +51,13 @@ const FILLER = new Set([
   "tasks", "task", "again", "over", "fresh", "and", "then", "go", "ahead", "so", "start",
 ]);
 
-// Negation read on the NFC lowercase text: "đừng" (don't) and "đúng" (right) are the same
-// word once diacritics are removed, so this list must keep them.
+// Negations and withdrawals, read on the NFC lowercase text: "đừng" (don't) and "đúng" (right)
+// are the same word once diacritics are removed, so this list must keep them. Any of these
+// in a message means it is never a reset ("thôi reset", "never mind, reset", "don't reset"),
+// and in an answer to "reset?" it means no.
 const NEGATORS = new Set([
-  "không", "khong", "ko", "chưa", "chua", "đừng", "dont", "don", "not", "never", "no",
+  "không", "khong", "ko", "k", "chưa", "chua", "đừng", "thôi", "thoi", "hủy", "huỷ", "huy",
+  "giữ", "giu", "dont", "don", "not", "never", "no", "nope", "nah", "cancel", "stop",
 ]);
 
 function indexOfSequence(tokens: readonly string[], sequence: readonly string[]): number {
@@ -110,17 +113,13 @@ const YES_TAIL = new Set([
   "reset", "làm", "lam", "đi", "di", "nhé", "nha", "luôn", "luon", "please", "pls", "do", "it",
   "go", "ahead", "bạn", "ban",
 ]);
-const NO = new Set([
-  "không", "khong", "ko", "k", "thôi", "thoi", "đừng", "hủy", "huỷ", "huy", "no", "nope", "nah",
-  "cancel", "stop", "giữ", "giu",
-]);
 const MAX_ANSWER_TOKENS = 6;
 
 /** Her reply to "reset?": yes, no, or something else (a new message). */
 export function classifyAnswer(text: string): ResetAnswer {
   const tokens = words(text.normalize("NFC").toLowerCase());
   if (tokens.length === 0 || tokens.length > MAX_ANSWER_TOKENS) return "other";
-  if (tokens.some((word) => NO.has(word))) return "no";
+  if (tokens.some((word) => NEGATORS.has(word))) return "no";
   const known = tokens.every((word) => YES.has(word) || YES_TAIL.has(word));
   return known && tokens.some((word) => YES.has(word)) ? "yes" : "other";
 }

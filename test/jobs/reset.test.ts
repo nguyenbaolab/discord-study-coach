@@ -10,6 +10,7 @@ import {
   getTask,
   listOpenTasks,
   setSetting,
+  updateTask,
   type Task,
 } from "../../src/db";
 import { BOARD_CONTENT_KEY, BOARD_MESSAGE_KEY } from "../../src/jobs/board";
@@ -104,6 +105,32 @@ describe("reset by message", () => {
   });
 });
 
+describe("messages that must not reset", () => {
+  it.each(["thôi reset", "never mind, reset", "don't reset", "đừng reset", "cancel reset"])(
+    "%j leaves every task open",
+    async (text) => {
+      const world = createWorld();
+      const task = await createTask(env.DB, { title: "Đọc sách" });
+      await world.say(CHAT, text);
+      expect(await statusOf(task)).toBe("open");
+      expect(await getSetting(env.DB, "reset_pending")).toBeNull();
+      expect(world.rest.sent(CHAT)).toEqual([AI_TEXT]);
+    },
+  );
+
+  it("a technical use such as 'reset router' only asks, and resets nothing without a yes", async () => {
+    const world = createWorld();
+    const task = await createTask(env.DB, { title: "Đọc sách" });
+    await world.say(CHAT, "reset router");
+    expect(world.rest.sent(CHAT)).toEqual([renderResetConfirm(1)]);
+    expect(await statusOf(task)).toBe("open");
+    await world.say(CHAT, "router chạy lại rồi nhưng wifi vẫn chậm lắm");
+    expect(await statusOf(task)).toBe("open");
+    await world.say(CHAT, "ừ");
+    expect(await statusOf(task)).toBe("open");
+  });
+});
+
 describe("doubtful reset asks once", () => {
   async function ask() {
     const world = createWorld();
@@ -171,6 +198,20 @@ describe("doubtful reset asks once", () => {
     await world.say(TASKS, "ừ");
     expect(await statusOf(tasks[0]!)).toBe("open");
     await world.say(CHAT, "ừ");
+    expect(await statusOf(tasks[0]!)).toBe("reset");
+  });
+
+  it("treats a withdrawal as no, even when it mentions reset", async () => {
+    const { world, tasks } = await ask();
+    await world.say(CHAT, "thôi reset");
+    expect(world.rest.sent(CHAT)[1]).toBe(RESET_DECLINED);
+    expect(await statusOf(tasks[0]!)).toBe("open");
+    expect(await getSetting(env.DB, "reset_pending")).toBeNull();
+  });
+
+  it.each(["rồi", "được"])("accepts %j as yes", async (answer) => {
+    const { world, tasks } = await ask();
+    await world.say(CHAT, answer);
     expect(await statusOf(tasks[0]!)).toBe("reset");
   });
 
@@ -392,6 +433,52 @@ describe("standing tasks around a reset", () => {
     await world.tick("2026-12-02", "09:00");
     expect((await standing("2026-12-02")).sort()).toEqual(["Học tiếng Phần", "Vẽ"]);
     expect(await standing("2026-12-01")).toEqual([]);
+  });
+
+  it("creates them the next morning after a sick pause moved today's rows and she reset", async () => {
+    const world = createWorld();
+    await world.tick("2026-12-01", "09:00");
+    world.at("2026-12-01", "10:00");
+    await executeTool(
+      "pause_schedule",
+      { reason: "sick" },
+      { db: env.DB, timeZone: "Europe/Helsinki", now: world.clock.now },
+    );
+    // The pause moved both rows to tomorrow.
+    expect(await standing("2026-12-02")).toHaveLength(2);
+    await world.say(CHAT, "reset");
+    expect(await listOpenTasks(env.DB)).toEqual([]);
+
+    await world.tick("2026-12-02", "09:00");
+    expect((await standing("2026-12-02")).sort()).toEqual(["Học tiếng Phần", "Vẽ"]);
+  });
+
+  it("creates them at the first job after a crisis pause that still covers 09:00, and a reset", async () => {
+    const world = createWorld();
+    await world.tick("2026-12-01", "09:00");
+    world.at("2026-12-01", "09:30");
+    await executeTool(
+      "pause_schedule",
+      { reason: "crisis" },
+      { db: env.DB, timeZone: "Europe/Helsinki", now: world.clock.now },
+    );
+    await world.say(CHAT, "reset");
+    // The pause runs until 09:30, so the 09:00 job does not run; 12:00 is the first job after it.
+    await world.tick("2026-12-02", "09:00");
+    expect(await standing("2026-12-02")).toEqual([]);
+    await world.tick("2026-12-02", "12:00");
+    expect((await standing("2026-12-02")).sort()).toEqual(["Học tiếng Phần", "Vẽ"]);
+  });
+
+  it("creates them the next morning when a row's deadline was moved to it before the reset", async () => {
+    const world = createWorld();
+    await world.tick("2026-12-01", "09:00");
+    const rows = await listOpenTasks(env.DB);
+    for (const row of rows) await updateTask(env.DB, row.id, { dueDate: "2026-12-02" });
+    world.at("2026-12-01", "09:30");
+    await world.say(CHAT, "reset");
+    await world.tick("2026-12-02", "09:00");
+    expect((await standing("2026-12-02")).sort()).toEqual(["Học tiếng Phần", "Vẽ"]);
   });
 
   it("holds back today's rows when she resets before the first cron of the day", async () => {

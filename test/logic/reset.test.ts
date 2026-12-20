@@ -35,10 +35,12 @@ describe("classifyReset", () => {
   it.each([
     "làm lại",
     "làm lại đi",
-    "chắc làm lại thôi",
+    "chắc làm lại đi",
     "xoá hết",
     "xoá sổ đi",
     "reset bài tập",
+    "reset router",
+    "reset the router",
     "reset?",
     "reset là gì",
     "I need to reset my sleep schedule",
@@ -57,6 +59,15 @@ describe("classifyReset", () => {
     "đừng reset",
     "chưa muốn bắt đầu lại",
     "I don't want to start over",
+    "thôi reset",
+    "thoi reset",
+    "thôi, bắt đầu lại làm gì",
+    "never mind, reset",
+    "don't reset",
+    "cancel reset",
+    "huỷ reset đi",
+    "stop, start over",
+    "đừng làm lại từ đầu",
     "ừ",
     "tối nay tôi làm lại bài thuyết trình của hôm trước rồi gửi cho cô giáo xem một lần nữa nhé",
     "reset " + "a ".repeat(20),
@@ -66,14 +77,14 @@ describe("classifyReset", () => {
 });
 
 describe("classifyAnswer", () => {
-  it.each(["ừ", "Ừ.", "ừm", "có", "co", "ok", "OK!", "okay", "yes", "đồng ý", "xác nhận", "ừ reset đi", "ok làm đi", "vâng", "chắc chắn", "đúng rồi"])(
+  it.each(["ừ", "Ừ.", "ừm", "có", "co", "ok", "OK!", "okay", "yes", "đồng ý", "xác nhận", "ừ reset đi", "ok làm đi", "vâng", "chắc chắn", "đúng rồi", "rồi", "được", "ừ rồi", "được rồi"])(
     "%j is a yes",
     (text) => {
       expect(classifyAnswer(text)).toBe("yes");
     },
   );
 
-  it.each(["không", "khong", "ko", "thôi", "đừng", "huỷ", "no", "nope", "ừ thôi", "không, giữ lại", "ok không"])(
+  it.each(["không", "khong", "ko", "thôi", "đừng", "huỷ", "no", "nope", "ừ thôi", "không, giữ lại", "ok không", "thôi reset", "never mind", "don't", "đừng reset", "cancel", "chưa"])(
     "%j is a no",
     (text) => {
       expect(classifyAnswer(text)).toBe("no");

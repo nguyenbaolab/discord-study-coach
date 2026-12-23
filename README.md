@@ -1,43 +1,73 @@
 ﻿# discord-study-coach
 
-Bot Discord nghiêm, ngắn, theo dõi tiến độ học và làm việc cho một server riêng 3 thành viên (2 người + bot). Chạy trên Cloudflare Workers: slash command qua HTTP Interactions, một Durable Object giữ kết nối Gateway để đọc tin nhắn thường, Cron Triggers cho chốt việc, hỏi tiến độ và nhắc hạn, D1 lưu dữ liệu, Claude API cho phần trò chuyện. Thiết kế: [docs/DESIGN.md](docs/DESIGN.md).
+A Discord bot that tracks study and work progress on a private server. It keeps a pinned task board, sets the day's work each morning, asks for progress on a fixed schedule, reminds about deadlines, and posts a weekly summary. The coachee can manage tasks in ordinary chat. Slash commands cover the same core actions and still run if the Gateway connection drops.
 
-## Bot làm gì
+The bot runs on Cloudflare Workers. Slash commands arrive over HTTP Interactions. One Durable Object holds the Discord Gateway connection so the bot can read ordinary messages. Cron Triggers drive the day lock, progress questions, and deadline reminders. D1 stores the data. The Claude API is used for chat, rewriting the current-state document, and the Sunday weekly summary. Design notes: [docs/DESIGN.md](docs/DESIGN.md).
 
-| Kênh | Bot làm gì |
+## What it is for
+
+Study and work on a small Discord server still need a daily record: what was committed, what got done, and what is due next. This bot keeps that record in the channels people already use, on a fixed local schedule, without a separate app.
+
+## Features
+
+- Short, direct coach tone. Day-lock, progress, and reminder messages use fixed templates and do not call the model.
+- Four channels: a pinned task board, check-in and progress, free chat, and a weekly summary.
+- Daily schedule in `Europe/Helsinki`, including daylight saving time: day lock at 09:00, progress questions at 12:00, 15:00, 18:00, and 21:00, weekly summary on Sunday at 21:30.
+- Standing daily tasks created once per local date. A later cron run does not insert duplicates.
+- Streak of consecutive local days with a check-in or a completed task.
+- Deadline reminders, per-task reminder times, and a lunch quiet window from 12:00 to 14:00.
+- Plain-language chat that can add, list, and complete tasks, set reminders, and search the archive. The model uses tool calling for those actions.
+- Next-task ranking from deadline urgency, estimated minutes, and complexity. Available in chat and as `/task next`.
+- Sick or crisis pause: progress checks and overdue reminders stop for the pause window. A sick report also moves deadlines.
+- `/reset` or a clear start-over message sets every open task aside. Nothing is deleted.
+- Slash commands that do not call the model: `/task add`, `/task done`, `/task list`, `/task next`, `/streak`, `/reset`.
+
+## Stack
+
+- TypeScript on Cloudflare Workers
+- HTTP Interactions for slash commands
+- Durable Object Gateway client with heartbeat, resume, and reconnect. discord.js is not used; it does not run on Workers.
+- Cron Triggers every 5 minutes
+- D1, including FTS5 archive search
+- Claude API over `fetch`: `claude-haiku-5-5` for chat and rewriting the current-state document; `claude-sonnet-5-5` for the Sunday weekly summary
+- The bot replies in Vietnamese
+
+## What the bot does
+
+| Channel | What the bot does |
 | --- | --- |
-| `#việc` | Giữ một tin "bảng việc" được ghim, tự cập nhật. Trả lời khi bạn nhắn. |
-| `#check-in` | Chốt việc 09:00, hỏi tiến độ, nhắc hạn, streak. Tin của người được coach được ghi là check-in. |
-| `#trò-chuyện` | Chat tự do; thêm, xem, xong việc, đặt giờ nhắc, tìm kho lưu trữ bằng lời nói thường. |
-| `#tóm-tắt-tuần` | Tóm tắt tối Chủ nhật, hỏi "tuần sau giữ lại gì?". Chỉ đọc câu trả lời cho câu hỏi đó. |
+| `#việc` | Keeps a pinned task-board message and updates it. Replies when someone writes there. |
+| `#check-in` | Day lock at 09:00, progress questions, deadline reminders, streak. Messages from the coachee are recorded as check-ins. |
+| `#trò-chuyện` | Free chat. Add, list, and complete tasks, set reminder times, and search the archive in ordinary language. |
+| `#tóm-tắt-tuần` | Sunday evening summary, then the question of what to keep for next week. Only the answer to that question is read as the weekly reply. |
 
-Lịch (giờ `Europe/Helsinki`, tính cả giờ mùa hè):
+Schedule (`Europe/Helsinki`, including daylight saving time):
 
-| Lúc | Việc |
+| When | What |
 | --- | --- |
-| Mỗi ngày 09:00 | Chốt việc (kể cả cuối tuần): tạo việc chính nếu chưa có, nhắc việc đến hạn hôm đó. Mẫu câu, không gọi AI |
-| Mỗi ngày 12:00 | Hỏi tiến độ. Cửa sổ 14 phút (thử lại nếu gửi lỗi hoặc cron trễ vài phút, không gửi sau 12:14). Mẫu câu, không gọi AI |
-| 12:00–14:00 | Không tự nhắn thêm. Giờ nhắc rơi vào khoảng này gửi lúc 14:00. Cô ấy nhắn thì bot vẫn trả lời |
-| Mỗi ngày 15:00 và 18:00 | Hỏi tiến độ. Mẫu câu, không gọi AI |
-| Mỗi ngày 21:00 | Hỏi tiến độ, streak, nhắc việc đến hạn ngày mai, nhắc việc quá hạn một lần. Gộp check-in tối |
-| Chủ nhật 21:30 | Tóm tắt tuần và câu hỏi |
-| Thứ Hai 20:00 | Hạn trả lời. Không trả lời thì bot tự giữ việc chưa xong và ý chính |
-| Mỗi 5 phút | Gửi giờ nhắc riêng đã đến, trừ giờ nghỉ trưa |
+| Every day 09:00 | Day lock, including weekends: create standing daily tasks if they are missing, and remind about tasks due that day. Template text, no AI call |
+| Every day 12:00 | Progress question. 14-minute window (retry if the send fails or cron is a few minutes late; nothing after 12:14). Template text, no AI call |
+| 12:00–14:00 | No extra automatic messages. A reminder that falls in this window is sent at 14:00. Replies to incoming messages still go out |
+| Every day 15:00 and 18:00 | Progress question. Template text, no AI call |
+| Every day 21:00 | Progress question, streak, reminder for tasks due tomorrow, one overdue reminder. Combined with the evening check-in |
+| Sunday 21:30 | Weekly summary and question |
+| Monday 20:00 | Answer deadline. If there is no reply, the bot keeps unfinished tasks and the main points |
+| Every 5 minutes | Send due per-task reminders, except during the lunch quiet window |
 
-Việc chính mỗi ngày: Vẽ, Học tiếng Phần. Từ 2027-01-06 thêm Bài trên trường công. Cron chạy lại không tạo trùng.
+Standing daily tasks are created once per local date. A later cron run does not insert duplicates.
 
-Đổi giờ chốt việc ở `WEEKDAY_MORNING_CHECKIN` và `WEEKEND_MORNING_CHECKIN` trong [src/logic/schedule.ts](src/logic/schedule.ts) (dạng `HH:MM`, trước 23:00). Cả hai đang là `09:00`.
+Change the day-lock time in `WEEKDAY_MORNING_CHECKIN` and `WEEKEND_MORNING_CHECKIN` in [src/logic/schedule.ts](src/logic/schedule.ts) (`HH:MM`, before 23:00). Both are currently `09:00`.
 
-Tin chốt việc, câu hỏi tiến độ và tin nhắc hạn dùng mẫu câu có sẵn, không gọi AI. AI chỉ được gọi cho chat, viết lại bản trạng thái và tóm tắt tuần (`claude-haiku-5-5`; riêng tóm tắt Chủ nhật dùng `claude-sonnet-5-5`).
+Day-lock, progress, and reminder messages use fixed templates and do not call the model. The model is called only for chat, rewriting the current-state document, and the weekly summary (`claude-haiku-5-5`; the Sunday summary uses `claude-sonnet-5-5`).
 
-Slash command (không gọi AI, vẫn chạy khi gateway rớt): `/task add`, `/task done`, `/task list`, `/task next`, `/streak`, `/reset`.
+Slash commands (no AI call; they still run if the Gateway connection drops): `/task add`, `/task done`, `/task list`, `/task next`, `/streak`, `/reset`.
 
 ### Reset
 
-When she wants to start over, the bot sets aside **every open task** and treats her as having none. Nothing is deleted.
+When the coachee wants to start over, the bot sets aside **every open task** and treats the list as empty. Nothing is deleted.
 
 - **`/reset`** resets at once, with no question.
-- **Plain messages** from the coachee (Vietnamese or English, with or without diacritics): "reset", "bắt đầu lại", "làm lại từ đầu", "start over" and similar reset at once. A doubtful message ("làm lại", "reset bài tập", "xoá hết") makes the bot ask once, "Xoá sổ N việc đang mở và làm lại từ đầu?". Her next message in that channel decides: "ừ", "có", "ok", "yes" resets; "không", "thôi", "no" keeps everything; anything else drops the question and is answered as a normal message. The question lapses after 10 minutes. If nothing is open, a doubtful message is left to the normal chat.
+- **Plain messages** from the coachee (Vietnamese or English, with or without diacritics): "reset", "bắt đầu lại", "làm lại từ đầu", "start over" and similar reset at once. A doubtful message ("làm lại", "reset bài tập", "xoá hết") makes the bot ask once, "Xoá sổ N việc đang mở và làm lại từ đầu?". The next message in that channel decides: "ừ", "có", "ok", "yes" resets; "không", "thôi", "no" keeps everything; anything else drops the question and is answered as a normal message. The question lapses after 10 minutes. If nothing is open, a doubtful message is left to the normal chat.
 - **Reply**: a fixed Vietnamese line, no AI call: "Đã xoá sổ N việc cũ. Hôm nay có việc gì?" While a sick or crisis pause is active the question is replaced by "Có việc mới thì báo."
 
 What changes:
@@ -50,7 +80,7 @@ What changes:
 | Progress questions, day lock, board, `/task list`, `/task next`, AI suggestions | Read open tasks only, so reset tasks are gone |
 | Committed task | Forgotten, so the next progress question is the generic one |
 | "Yesterday not done" question | Dropped if still waiting |
-| Daily tasks (Vẽ, Học tiếng Phần, Bài trên trường công from 2027-01-06) | Not created again for the rest of that local day, even if she resets before the 09:00 lock. Created as usual the next morning |
+| Standing daily tasks | Not created again for the rest of that local day, even if the reset happens before the 09:00 lock. Created as usual the next morning |
 | Pause (sick or crisis) | Left running. A reminder held by the pause is cancelled with its task |
 | AI context | Gets a note, for 14 days, that older tasks and plans no longer apply |
 

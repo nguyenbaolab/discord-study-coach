@@ -13,12 +13,14 @@ Study and work on a small Discord server still need a daily record: what was com
 - Short, direct coach tone. Day-lock, progress, and reminder messages use fixed templates and do not call the model.
 - Four channels: a pinned task board, check-in and progress, free chat, and a weekly summary.
 - Daily schedule in `Europe/Helsinki`, including daylight saving time: day lock at 09:00, progress questions at 12:00, 15:00, 18:00, and 21:00, weekly summary on Sunday at 21:30.
-- Standing daily tasks created once per local date. A later cron run does not insert duplicates.
+- Standing daily tasks created once per local date. A later cron run does not insert duplicates. An unfinished copy from an earlier day is closed, and the bot asks why yesterday's was not done.
+- Follow-up on commitments: when a task and a finish time are agreed in chat, the next progress question asks about that task.
+- Weekly memory: after the Sunday summary the bot asks what to keep, updates its current-state document, and copies older material to a searchable archive.
 - Streak of consecutive local days with a check-in or a completed task.
 - Deadline reminders, per-task reminder times, and a lunch quiet window from 12:00 to 14:00.
-- Plain-language chat that can add, list, and complete tasks, set reminders, and search the archive. The model uses tool calling for those actions.
+- Plain-language chat that can add, list, edit, and complete tasks, set reminders, and search the archive. The model uses tool calling for those actions.
 - Next-task ranking from deadline urgency, estimated minutes, and complexity. Available in chat and as `/task next`.
-- Sick or crisis pause: progress checks and overdue reminders stop for the pause window. A sick report also moves deadlines.
+- Sick or crisis pause: scheduled messages stop (day lock, progress questions, reminders, weekly summary). A sick pause lasts for the rest of the day and moves due and overdue deadlines to tomorrow. A crisis pause lasts 24 hours and leaves deadlines alone. Per-task reminders that fall inside a pause move to a later day.
 - `/reset` or a clear start-over message sets every open task aside. Nothing is deleted.
 - Slash commands that do not call the model: `/task add`, `/task done`, `/task list`, `/task next`, `/streak`, `/reset`.
 
@@ -49,12 +51,12 @@ Schedule (`Europe/Helsinki`, including daylight saving time):
 | Every day 12:00 | Progress question. 14-minute window (retry if the send fails or cron is a few minutes late; nothing after 12:14). Template text, no AI call |
 | 12:00–14:00 | No extra automatic messages. A reminder that falls in this window is sent at 14:00. Replies to incoming messages still go out |
 | Every day 15:00 and 18:00 | Progress question. Template text, no AI call |
-| Every day 21:00 | Progress question, streak, reminder for tasks due tomorrow, one overdue reminder. Combined with the evening check-in |
+| Every day 21:00 | Progress question, streak, reminder for tasks due tomorrow, and a one-time reminder for each overdue task. Combined with the evening check-in |
 | Sunday 21:30 | Weekly summary and question |
 | Monday 20:00 | Answer deadline. If there is no reply, the bot keeps unfinished tasks and the main points |
 | Every 5 minutes | Send due per-task reminders, except during the lunch quiet window |
 
-Standing daily tasks are created once per local date. A later cron run does not insert duplicates.
+Standing daily tasks are created once per local date. A later cron run does not insert duplicates. While a sick or crisis pause is active, none of the scheduled messages above are sent.
 
 Change the day-lock time in `WEEKDAY_MORNING_CHECKIN` and `WEEKEND_MORNING_CHECKIN` in [src/logic/schedule.ts](src/logic/schedule.ts) (`HH:MM`, before 23:00). Both are currently `09:00`.
 

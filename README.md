@@ -69,8 +69,8 @@ Slash commands (no AI call; they still run if the Gateway connection drops): `/t
 When the coachee wants to start over, the bot sets aside **every open task** and treats the list as empty. Nothing is deleted.
 
 - **`/reset`** resets at once, with no question.
-- **Plain messages** from the coachee (Vietnamese or English, with or without diacritics): "reset", "bắt đầu lại", "làm lại từ đầu", "start over" and similar reset at once. A doubtful message ("làm lại", "reset bài tập", "xoá hết") makes the bot ask once, "Xoá sổ N việc đang mở và làm lại từ đầu?". The next message in that channel decides: "ừ", "có", "ok", "yes" resets; "không", "thôi", "no" keeps everything; anything else drops the question and is answered as a normal message. The question lapses after 10 minutes. If nothing is open, a doubtful message is left to the normal chat.
-- **Reply**: a fixed Vietnamese line, no AI call: "Đã xoá sổ N việc cũ. Hôm nay có việc gì?" While a sick or crisis pause is active the question is replaced by "Có việc mới thì báo."
+- **Plain messages** from the coachee (Vietnamese or English, with or without diacritics): "reset", "bắt đầu lại", "làm lại từ đầu", "start over" and similar reset at once. A doubtful message ("làm lại", "reset bài tập", "xoá hết") makes the bot ask once, "Xoá sổ N việc đang mở và làm lại từ đầu?" ("Clear the N open tasks and start over?"). The next message in that channel decides: "ừ", "có", "ok", "yes" resets; "không", "thôi", "no" keeps everything; anything else drops the question and is answered as a normal message. The question lapses after 10 minutes. If nothing is open, a doubtful message is left to the normal chat.
+- **Reply**: a fixed Vietnamese line, no AI call: "Đã xoá sổ N việc cũ. Hôm nay có việc gì?" ("Cleared N old tasks. What is there to do today?"). While a sick or crisis pause is active the question is replaced by "Có việc mới thì báo." ("Tell me if there is new work.").
 
 What changes:
 
@@ -88,13 +88,13 @@ What changes:
 
 A reset task cannot be completed or edited from chat or `/task done`.
 
-## Cài đặt (người dùng tự làm)
+## Setup (you run this yourself)
 
-Hướng dẫn rút gọn từng bước cho Windows + PowerShell: [docs/cai-dat-tung-buoc.md](docs/cai-dat-tung-buoc.md).
+A short Windows + PowerShell walkthrough: [docs/setup-step-by-step.md](docs/setup-step-by-step.md).
 
-Mọi lệnh đụng tới tài khoản thật (`wrangler login`, `wrangler d1 create`, `wrangler d1 migrations apply --remote`, `wrangler secret put`, `wrangler deploy`, đăng ký slash command) **do bạn tự chạy**. Không dán token hay API key vào file trong repo, vào chat với AI, hay vào commit.
+Every command that touches a real account (`wrangler login`, `wrangler d1 create`, `wrangler d1 migrations apply --remote`, `wrangler secret put`, `wrangler deploy`, registering slash commands) **is yours to run**. Do not paste a token or API key into a file in the repo, into a chat with an AI, or into a commit.
 
-Cần có: Node.js 22.18 trở lên, tài khoản Cloudflare dùng gói Workers Paid, API key của Anthropic, và một server Discord bạn quản lý.
+You need: Node.js 22.18 or later, a Cloudflare account on the Workers Paid plan, an Anthropic API key, and a Discord server you manage.
 
 ```sh
 npm install
@@ -102,72 +102,72 @@ npm test
 npm run typecheck
 ```
 
-### 1. Tạo app Discord
+### 1. Create a Discord app
 
-Vào [Discord Developer Portal](https://discord.com/developers/applications) → **New Application**.
+Open the [Discord Developer Portal](https://discord.com/developers/applications) → **New Application**.
 
-1. **General Information**: chép **Application ID** và **Public Key**.
-2. **Bot**: bấm **Reset Token** và chép token (chỉ hiện một lần).
-3. **Bot → Privileged Gateway Intents**: bật **Message Content Intent** (bắt buộc, nếu không bot không đọc được nội dung tin). **Server Members** và **Presence** không cần bật.
-4. Nếu muốn chỉ mình bạn mời được bot: ở tab **Installation** đặt **Install Link** là **None**, rồi ở tab **Bot** tắt **Public Bot**.
+1. **General Information**: copy the **Application ID** and **Public Key**.
+2. **Bot**: click **Reset Token** and copy the token (it is shown only once).
+3. **Bot → Privileged Gateway Intents**: turn on **Message Content Intent** (required; otherwise the bot cannot read message content). **Server Members** and **Presence** do not need to be on.
+4. If only you should be able to invite the bot: on the **Installation** tab set **Install Link** to **None**, then on the **Bot** tab turn off **Public Bot**.
 
-### 2. Mời bot vào server
+### 2. Invite the bot to the server
 
-Bot cần các quyền:
+The bot needs these permissions:
 
-| Quyền | Để làm gì |
+| Permission | Why |
 | --- | --- |
-| View Channels | Thấy 4 kênh |
-| Send Messages | Gửi tin |
-| Read Message History | Sửa và ghim bảng việc |
-| Pin Messages | Ghim bảng việc. Discord đã tách quyền này khỏi **Manage Messages**; chỉ có Manage Messages thì không ghim được, nên bot không cần Manage Messages |
-| Use Application Commands | Slash command |
+| View Channels | See the 4 channels |
+| Send Messages | Send messages |
+| Read Message History | Edit and pin the task board |
+| Pin Messages | Pin the task board. Discord split this permission out of **Manage Messages**; Manage Messages alone cannot pin, so the bot does not need Manage Messages |
+| Use Application Commands | Slash commands |
 
-Mở link sau (thay `APPLICATION_ID`), chọn server rồi **Authorize**:
+Open the following link (replace `APPLICATION_ID`), choose the server, then **Authorize**:
 
 ```
 https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot+applications.commands&permissions=2251801961237504
 ```
 
-### 3. Tạo 4 kênh
+### 3. Create 4 channels
 
-Tạo 4 kênh chữ: `#việc`, `#check-in`, `#trò-chuyện`, `#tóm-tắt-tuần`. Cả 3 thành viên cùng thấy. Nếu kênh để riêng tư, thêm bot (hoặc vai trò của bot) vào từng kênh.
+Create 4 text channels: `#việc`, `#check-in`, `#trò-chuyện`, `#tóm-tắt-tuần`. All 3 members can see them. If a channel is private, add the bot (or the bot's role) to each channel.
 
-### 4. Lấy các ID
+### 4. Copy the IDs
 
-Discord → **User Settings → Advanced** → bật **Developer Mode**. Sau đó bấm chuột phải và chọn **Copy ID** (Server ID, Channel ID, User ID):
+Discord → **User Settings → Advanced** → turn on **Developer Mode**. Then right-click and choose **Copy ID** (Server ID, Channel ID, User ID):
 
-| Biến | Lấy từ |
+| Variable | Copy from |
 | --- | --- |
-| `GUILD_ID` | Tên server |
+| `GUILD_ID` | The server name |
 | `CHANNEL_TASKS_ID` | `#việc` |
 | `CHANNEL_CHECKIN_ID` | `#check-in` |
 | `CHANNEL_CHAT_ID` | `#trò-chuyện` |
 | `CHANNEL_WEEKLY_ID` | `#tóm-tắt-tuần` |
-| `COACHEE_USER_ID` | Người được coach (việc, check-in, streak là của người này) |
-| `OWNER_USER_ID` | Người còn lại |
+| `COACHEE_USER_ID` | The coachee (tasks, check-ins, and streak belong to this person) |
+| `OWNER_USER_ID` | The other person |
 
-### 5. Tạo database D1 và điền cấu hình
+### 5. Create the D1 database and fill in the config
 
 ```sh
 npx wrangler login
 npx wrangler d1 create discord-study-coach
 ```
 
-Mở [wrangler.jsonc](wrangler.jsonc):
+Open [wrangler.jsonc](wrangler.jsonc):
 
-- thay `database_id` bằng id vừa nhận (nếu wrangler đề nghị tự thêm binding mới, từ chối và sửa tay chỗ có sẵn; binding phải tên `DB`);
-- thay các giá trị `REPLACE_...` trong `vars` bằng ID ở bước 4.
+- replace `database_id` with the id you just received (if wrangler offers to add a new binding, decline and edit the existing one by hand; the binding must be named `DB`);
+- replace the `REPLACE_...` values in `vars` with the IDs from step 4.
 
-Các ID này không phải bí mật. Rồi tạo bảng:
+These IDs are not secrets. Then create the tables:
 
 ```sh
 npx wrangler d1 migrations apply discord-study-coach --remote
 ```
 
-### 6. Đặt secret
+### 6. Set secrets
 
-Mỗi lệnh sẽ hỏi giá trị. Nếu wrangler hỏi có tạo Worker mới không, trả lời có.
+Each command will ask for the value. If wrangler asks whether to create a new Worker, answer yes.
 
 ```sh
 npx wrangler secret put DISCORD_BOT_TOKEN
@@ -178,24 +178,24 @@ npx wrangler secret put ANTHROPIC_API_KEY
 
 ### 7. Deploy
 
-Nếu database đã chạy từ trước, áp migration `0002` và `0003` **trước** khi deploy. Chưa áp `0002` thì việc hàng ngày cũ làm các lượt check-in lỗi. Chưa áp `0003` thì `/reset` và lệnh reset bằng lời nhắn báo lỗi (chưa có cột `reset_at`), phần còn lại vẫn chạy.
+If the database is already running, apply migrations `0002` and `0003` **before** you deploy. Without `0002`, old daily tasks make check-in runs fail. Without `0003`, `/reset` and a reset by message report an error (the `reset_at` column is missing); the rest still runs.
 
 ```sh
 npx wrangler d1 migrations apply discord-study-coach --remote
 npx wrangler deploy
 ```
 
-Ghi lại địa chỉ Worker, dạng `https://discord-study-coach.<tên-của-bạn>.workers.dev`.
+Note the Worker URL, in the form `https://discord-study-coach.<your-name>.workers.dev`.
 
-### 8. Đặt Interactions Endpoint URL
+### 8. Set the Interactions Endpoint URL
 
-Developer Portal → **General Information** → **Interactions Endpoint URL** = `https://<địa-chỉ-worker>/interactions` → **Save**. Discord gửi thử một yêu cầu; lưu được nghĩa là `DISCORD_PUBLIC_KEY` đúng.
+Developer Portal → **General Information** → **Interactions Endpoint URL** = `https://<worker-url>/interactions` → **Save**. Discord sends a test request; if the save succeeds, `DISCORD_PUBLIC_KEY` is correct.
 
-### 9. Đăng ký slash command
+### 9. Register slash commands
 
-Chạy một lần (và mỗi khi đổi định nghĩa lệnh). **Bản có `/reset` cần chạy lại `npm run register-commands`**, nếu không Discord chưa có lệnh `/reset`. Script đọc 3 biến môi trường, không đọc file `.env`.
+Run this once (and again whenever a command definition changes). **A build that includes `/reset` needs `npm run register-commands` run again**, or Discord will not have the `/reset` command. The script reads 3 environment variables and does not read a `.env` file.
 
-PowerShell (dùng `Read-Host` để token không nằm trong lịch sử lệnh):
+PowerShell (use `Read-Host` so the token does not stay in command history):
 
 ```powershell
 $env:DISCORD_APPLICATION_ID = Read-Host "Application ID"
@@ -214,100 +214,100 @@ npm run register-commands
 unset DISCORD_BOT_TOKEN
 ```
 
-### 10. Kiểm tra gateway
+### 10. Check the gateway
 
-Cron mở kết nối ở lượt đầu tiên (tối đa khoảng 5 phút sau deploy). Mở `https://<địa-chỉ-worker>/status`:
+Cron opens the connection on the first run (at most about 5 minutes after deploy). Open `https://<worker-url>/status`:
 
-| Trường | Ý nghĩa |
+| Field | Meaning |
 | --- | --- |
-| `connected` | `true` là đang đọc được tin nhắn |
-| `phase` | `ready` là bình thường; `disconnected` đang chờ nối lại; `halted` đã dừng |
-| `lastHeartbeatAck` | Lần Discord trả lời heartbeat gần nhất (epoch ms) |
-| `seq` | Số thứ tự sự kiện đã nhận |
-| `reconnectCount` | Số lần phải nối lại |
-| `nextAttemptAt` | Thời điểm thử nối lại kế tiếp (nếu đang chờ) |
-| `halted` | `null`, hoặc mã lỗi và lý do khi bot dừng hẳn |
+| `connected` | `true` means messages can be read |
+| `phase` | `ready` is normal; `disconnected` is waiting to reconnect; `halted` has stopped |
+| `lastHeartbeatAck` | Last time Discord answered a heartbeat (epoch ms) |
+| `seq` | Sequence number of the last event received |
+| `reconnectCount` | How many times it had to reconnect |
+| `nextAttemptAt` | Next reconnect attempt (if waiting) |
+| `halted` | `null`, or the error code and reason when the bot has stopped for good |
 
-`/status` ai biết địa chỉ cũng đọc được; nó không chứa token hay nội dung tin.
+Anyone who knows the `/status` URL can read it; it contains no token and no message content.
 
-Sau mỗi lần deploy, gateway tự nối lại (RESUME) sau khoảng 30 giây.
+After each deploy, the gateway reconnects on its own (RESUME) after about 30 seconds.
 
-**Khi `halted`** (mã 401/4004: token sai; 4014: chưa bật Message Content Intent; 4010–4013: cấu hình kết nối không hợp lệ): bot không tự thử lại. Sửa nguyên nhân, rồi trong Developer Portal bấm **Reset Token** và đặt token mới bằng `npx wrangler secret put DISCORD_BOT_TOKEN`. Gateway thấy token đổi sẽ bỏ trạng thái dừng và nối lại ở lượt cron kế tiếp.
+**When `halted`** (code 401/4004: wrong token; 4014: Message Content Intent is off; 4010–4013: invalid connection config): the bot does not retry on its own. Fix the cause, then in the Developer Portal click **Reset Token** and set the new token with `npx wrangler secret put DISCORD_BOT_TOKEN`. When the gateway sees the token change, it leaves the halted state and reconnects on the next cron run.
 
-Sau đó nhắn thử trong `#trò-chuyện`. Nếu bot không ghim được bảng việc, kiểm tra quyền **Pin Messages** trong `#việc`. Xem log bằng `npx wrangler tail`.
+Then send a test message in `#trò-chuyện`. If the bot cannot pin the task board, check the **Pin Messages** permission in `#việc`. View logs with `npx wrangler tail`.
 
-## Chạy local
+## Run locally
 
-> Dùng **một app Discord riêng để thử** (bot, server hoặc kênh khác). Nếu chạy local bằng token của bot đang chạy thật, cả hai cùng nhận tin và trả lời hai lần.
+> Use **a separate Discord app for testing** (a different bot, server, or channels). If you run locally with the token of the live bot, both receive messages and reply twice.
 
-1. Tự tạo file `.dev.vars` ở gốc repo (đã nằm trong `.gitignore`) chứa 4 secret ở bước 6, mỗi dòng dạng `TÊN=giá-trị`. ID thử nghiệm điền vào `vars` trong `wrangler.jsonc`, hoặc ghi đè trong `.dev.vars`.
-2. Chạy:
+1. Create a `.dev.vars` file at the repo root yourself (it is already in `.gitignore`) with the 4 secrets from step 6, one per line as `NAME=value`. Put test IDs in `vars` in `wrangler.jsonc`, or override them in `.dev.vars`.
+2. Run:
 
 ```sh
-npm run db:migrate:local   # tạo bảng trong D1 local
-npm run dev                # http://localhost:8787, thử /health và /status
+npm run db:migrate:local   # create tables in local D1
+npm run dev                # http://localhost:8787, try /health and /status
 ```
 
-**Thử cron:** local không tự chạy cron.
+**Trying cron:** local does not run cron on its own.
 
 ```sh
 npm run dev:scheduled
 curl "http://localhost:8787/__scheduled?cron=*/5+*+*+*+*"
 ```
 
-Mỗi lần gọi là một lượt cron theo giờ thật: gateway được nối (nên cần token), còn check-in chỉ gửi nếu bây giờ nằm trong 60 phút sau giờ hẹn.
+Each call is one cron run on the real clock: the gateway is connected (so a token is required), and a check-in is sent only if now is within 60 minutes after the scheduled time.
 
-**Thử slash command:** Discord cần địa chỉ công khai, dùng tunnel [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/):
+**Trying slash commands:** Discord needs a public URL; use a [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) tunnel:
 
 ```sh
 cloudflared tunnel --url http://localhost:8787
 ```
 
-Đặt Interactions Endpoint URL của **app thử** thành `https://<địa-chỉ-tunnel>/interactions`, rồi đăng ký lệnh cho app thử như bước 9.
+Set the **test app** Interactions Endpoint URL to `https://<tunnel-url>/interactions`, then register commands for the test app as in step 9.
 
-## Chi phí
+## Cost
 
-Durable Object giữ kết nối Gateway nên **chạy liên tục 24/7** (kết nối WebSocket đi ra không ngủ đông được). Ước lượng theo bảng giá [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) xem ngày 2026-12-01; giá có thể đổi, hãy kiểm tra lại:
+The Durable Object holds the Gateway connection, so it **runs continuously 24/7** (an outbound WebSocket connection cannot hibernate). Estimates follow the [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) pricing page as of 2026-12-01; prices can change, so check again:
 
-| Khoản | Bot dùng mỗi tháng | Có sẵn trong Workers Paid |
+| Item | Bot usage per month | Included in Workers Paid |
 | --- | --- | --- |
-| Thời gian chạy DO (tính theo 128 MB) | 31 × 86.400 giây × 0,128 GB ≈ **343.000 GB-s** | 400.000 GB-s (vượt: 12,50 USD / triệu GB-s) |
-| Request DO | khoảng 100.000 (alarm 30 giây một lần, cron `/ensure` 288 lần/ngày, tin đến) | 1 triệu |
+| DO duration (billed at 128 MB) | 31 × 86,400 seconds × 0.128 GB ≈ **343,000 GB-s** | 400,000 GB-s (overage: 12.50 USD / million GB-s) |
+| DO requests | about 100,000 (alarm every 30 seconds, cron `/ensure` 288 times/day, incoming messages) | 1 million |
 
-Vậy một bot này nằm trong mức có sẵn của Workers Paid (phí gói tối thiểu 5 USD/tháng), chiếm khoảng 86% phần thời gian chạy DO. Nếu tài khoản còn Durable Object khác chạy nhiều, phần vượt sẽ bị tính thêm. Claude API tính tiền riêng theo lượng dùng ở tài khoản Anthropic.
+So this one bot fits in the Workers Paid allowance (minimum plan fee 5 USD/month) and uses about 86% of the included DO duration. If the account has other Durable Objects that run a lot, overage is billed extra. The Claude API is billed separately by usage on the Anthropic account.
 
-## Dữ liệu và riêng tư
+## Data and privacy
 
-- Bot lưu vào D1 mọi tin của người trong server `GUILD_ID` mà nó đọc được, kể cả ở kênh ngoài 4 kênh trên, và khoảng 20 tin gần nhất được gửi cho Claude làm ngữ cảnh. Không muốn vậy thì bỏ quyền View Channels của bot ở những kênh khác.
-- Không có gì bị xoá tự động. "Lưu trữ" sau mỗi tuần là chép sang bảng `archive` để tìm lại bằng từ khoá.
+- The bot stores in D1 every message it can read from people on the `GUILD_ID` server, including channels outside the 4 above, and about the 20 most recent messages are sent to Claude as context. If you do not want that, remove the bot's View Channels permission on the other channels.
+- Nothing is deleted automatically. "Archive" after each week copies into the `archive` table so it can be searched by keyword.
 
-## Giới hạn đã biết
+## Known limits
 
-- Cron trễ hoặc hỏng quá 60 phút so với giờ hẹn thì bỏ lượt đó, không gửi bù. Riêng câu 12:00 gửi trong 14 phút đầu (12:00, 12:05, 12:10); lỡ quá thì không gửi trong phần còn lại của giờ nghỉ trưa, lần hỏi sau là 15:00. Giờ nhắc riêng vẫn gửi khi cron chạy lại, trừ khoảng 12:00–14:00 thì chờ 14:00.
-- Nếu Claude lỗi suốt cửa sổ 21:30–22:30 Chủ nhật thì tuần đó không có tóm tắt hay câu hỏi, bản trạng thái giữ nguyên (dữ liệu không mất, tuần sau lưu trữ bù). Chốt việc và hỏi tiến độ không gọi Claude.
-- Chỉ **tin đầu tiên** của người được coach trong `#tóm-tắt-tuần` sau câu hỏi được tính là câu trả lời; hãy gộp mọi ý vào một tin. Tin của người còn lại không được tính.
-- Tin được lưu trước khi xử lý: nếu xử lý lỗi giữa chừng, bot không tự trả lời lại tin đó.
-- Gateway rớt lâu quá thời gian Discord cho RESUME thì tin nhắn trong khoảng đó không được đọc lại.
-- Bot không đọc ảnh hay tệp đính kèm, và không trả lời trong luồng (thread).
-- Rất hiếm: mạng lỗi sau khi Discord đã nhận tin thì lượt sau có thể gửi trùng.
+- If cron is late or broken for more than 60 minutes past the scheduled time, that run is skipped and not sent later. The 12:00 question is sent only in the first 14 minutes (12:00, 12:05, 12:10); if that window is missed, it is not sent during the rest of the lunch quiet window, and the next question is at 15:00. Per-task reminder times still send when cron runs again, except 12:00–14:00, which waits until 14:00.
+- If Claude fails for the whole Sunday 21:30–22:30 window, that week has no summary or question, and the state document stays as it was (data is not lost; the next week archives the backlog). Day lock and progress questions do not call Claude.
+- Only the coachee's **first message** in `#tóm-tắt-tuần` after the question counts as the answer; put every point in one message. Messages from the other person do not count.
+- A message is stored before it is handled: if handling fails part-way, the bot does not reply to that message again on its own.
+- If the Gateway stays down longer than Discord allows RESUME, messages from that gap are not read again.
+- The bot does not read images or attachments, and does not reply in threads.
+- Very rarely: if the network fails after Discord has already accepted a message, the next run may send a duplicate.
 
-## Phát triển
+## Development
 
 ```sh
-npm test            # Vitest trong workerd, D1 thật của miniflare, Discord và Claude giả
+npm test            # Vitest in workerd, real miniflare D1, fake Discord and Claude
 npm run typecheck
 ```
 
-| Thư mục | Nội dung |
+| Directory | Contents |
 | --- | --- |
-| `src/index.ts` | Route HTTP và cron |
-| `src/jobs/` | Check-in, nhắc giờ riêng, tóm tắt tuần, bảng việc |
-| `src/handlers/` | Xử lý tin nhắn từ Gateway |
-| `src/gateway/` | Durable Object giữ kết nối Gateway |
-| `src/discord/` | Slash command, REST, kiểm chữ ký |
-| `src/ai/` | Claude API, tool calling, prompt |
-| `src/logic/` | Logic thuần: lịch, nhắc hạn, xếp hạng, streak, ngữ cảnh, lưu trữ |
-| `src/db/`, `migrations/` | Lớp D1 |
+| `src/index.ts` | HTTP routes and cron |
+| `src/jobs/` | Check-in, per-task reminders, weekly summary, task board |
+| `src/handlers/` | Gateway message handling |
+| `src/gateway/` | Durable Object that holds the Gateway connection |
+| `src/discord/` | Slash commands, REST, signature checks |
+| `src/ai/` | Claude API, tool calling, prompts |
+| `src/logic/` | Pure logic: schedule, deadline reminders, ranking, streak, context, archive |
+| `src/db/`, `migrations/` | D1 layer |
 
 ## License
 
